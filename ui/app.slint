@@ -550,6 +550,7 @@ export component MainWindow inherits Window {
     callback install-update();
     callback dismiss-update();
     callback check-updates();
+    callback install-mv-zip();
     in property <string> install-status;
     in property <bool> busy;
     in property <string> app-version;
@@ -1526,8 +1527,17 @@ export component MainWindow inherits Window {
                         elide-body: true;
                         HorizontalLayout {
                             alignment: start;
+                            spacing: 10px;
                             PillButton {
-                                text: "Open Backends folder";
+                                text: "Install MV from zip…";
+                                icon: Icons.download;
+                                kind: 0;
+                                clicked => {
+                                    root.install-mv-zip();
+                                }
+                            }
+                            PillButton {
+                                text: "Open folder";
                                 icon: Icons.folder;
                                 kind: 3;
                                 clicked => {

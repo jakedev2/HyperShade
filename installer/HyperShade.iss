@@ -39,7 +39,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 ; The one exe the user runs:
 Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; Everything else goes to AppData. Each folder in Backends is an option in the launcher:
-Source: "..\Backends\*"; DestDir: "{localappdata}\HyperShade\Backends"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
+; LunarShade is not bundled: HyperShade downloads its latest release from GitHub.
+Source: "..\Backends\*"; DestDir: "{localappdata}\HyperShade\Backends"; Excludes: "LunarShade*"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
 
 ; Optional: the ReShade shader library. Skipped if the zip is not in the project's assets folder.
 Source: "..\assets\ReShadeLibrary.zip"; DestDir: "{localappdata}\HyperShade"; Flags: ignoreversion skipifsourcedoesntexist

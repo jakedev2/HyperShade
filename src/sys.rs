@@ -139,6 +139,14 @@ mod imp {
         rfd::FileDialog::new().set_title(title).add_filter(filter_name, &["exe"]).pick_file()
     }
 
+    pub fn pick_zip_in(title: &str, start_dir: Option<&Path>) -> Option<std::path::PathBuf> {
+        let mut d = rfd::FileDialog::new().set_title(title).add_filter("Zip files (*.zip)", &["zip"]);
+        if let Some(dir) = start_dir {
+            d = d.set_directory(dir);
+        }
+        d.pick_file()
+    }
+
     pub fn working_set_bytes() -> Option<u64> {
         unsafe {
             let mut pmc: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
@@ -212,6 +220,10 @@ mod imp {
     }
 
     pub fn pick_file(_title: &str, _filter_name: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    pub fn pick_zip_in(_title: &str, _start_dir: Option<&Path>) -> Option<std::path::PathBuf> {
         None
     }
 
@@ -291,7 +303,7 @@ pub fn http_get_text(url: &str) -> Result<String, String> {
     }
 }
 
-pub use imp::{download, is_roblox_window_open, local_time, pick_file, shell_open, working_set_bytes};
+pub use imp::{download, is_roblox_window_open, local_time, pick_file, pick_zip_in, shell_open, working_set_bytes};
 
 pub fn log(msg: &str) {
     use std::io::Write;

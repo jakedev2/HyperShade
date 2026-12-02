@@ -1,3 +1,12 @@
+HYPERSHADE 1.0.1
+================
+- LunarShade installs and updates by itself from its official GitHub releases (shown as "LunarShade v1.1").
+  Your ReShade files and effects carry over to each new version.
+- MV: download the zip from Discord and HyperShade installs it from your Downloads folder by itself
+  (or use Settings > Backend > Install MV from zip). The MV and Roblox versions are read from the file name.
+- HyperShade updates itself: new versions download in the background and install on restart.
+- The backend now starts once the Roblox window is actually open (no start delay setting).
+- Sharper sidebar icons and logo; Launch button and Backend dropdown line up with matching rounded corners.
 HYPERSHADE 1.0.0
 ================
 - Renamed from "HyperShade Companion" to HyperShade (HyperShade.exe).

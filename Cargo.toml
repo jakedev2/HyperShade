@@ -1,6 +1,6 @@
 [package]
 name = "hypershade"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "HyperShade - lightweight Rust launcher for Roblox + shaders"
 build = "build.rs"

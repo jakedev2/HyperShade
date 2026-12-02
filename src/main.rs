@@ -1,5 +1,6 @@
 #![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
 
+mod backend_updates;
 mod backends;
 mod gfx;
 mod reshade_bundle;
@@ -83,6 +84,84 @@ fn check_for_updates(weak: slint::Weak<MainWindow>, manual: bool) {
             }
         });
     });
+}
+
+/// Installs the latest versions of managed backends (LunarShade) in the background.
+/// If a LunarShade version was selected (or nothing was), the new version is selected.
+fn update_backends(weak: slint::Weak<MainWindow>, shared: Shared) {
+    std::thread::spawn(move || {
+        let installed = backend_updates::sync_all();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            let current = shared.lock().unwrap().backend.clone();
+            for name in &installed {
+                let family = name.split(" v").next().unwrap_or(name).to_lowercase();
+                let follows = current.as_deref().map(|c| c.to_lowercase().starts_with(&family)).unwrap_or(true);
+                if follows {
+                    select_backend(&ui, &shared, name);
+                }
+                toast(&ui, &format!("{name} installed"));
+            }
+            if installed.is_empty() {
+                // an old version may have been removed: keep the list current
+                let s = shared.lock().unwrap().clone();
+                refresh(&ui, &s);
+            }
+        });
+    });
+}
+
+/// An MV zip install is running.
+static MV_BUSY: AtomicU32 = AtomicU32::new(0);
+/// MV zips that failed to install (not retried by the Downloads watcher).
+static MV_FAILED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Installs an MV zip in the background and selects it if MV was the selected backend.
+/// `manual` = the user picked the file (installs even if it isn't newer, reports everything).
+fn install_mv(weak: slint::Weak<MainWindow>, shared: Shared, zip: PathBuf, manual: bool) {
+    if MV_BUSY.swap(1, Ordering::SeqCst) == 1 {
+        return;
+    }
+    if let Some(ui) = weak.upgrade() {
+        toast(&ui, "Installing MV…");
+    }
+    std::thread::spawn(move || {
+        let result = backend_updates::install_mv_zip(&zip, !manual);
+        MV_BUSY.store(0, Ordering::SeqCst);
+        let _ = weak.upgrade_in_event_loop(move |ui| match result {
+            Ok(backend_updates::MvResult::Installed(name)) => {
+                let current = shared.lock().unwrap().backend.clone();
+                let follows = current.as_deref().map(|c| c.to_lowercase().starts_with("mv ")).unwrap_or(true);
+                if follows || manual {
+                    select_backend(&ui, &shared, &name);
+                } else {
+                    let s = shared.lock().unwrap().clone();
+                    refresh(&ui, &s);
+                }
+                toast(&ui, &format!("{name} installed"));
+            }
+            Ok(backend_updates::MvResult::AlreadyCurrent(name)) => {
+                if manual {
+                    toast(&ui, &format!("{name} is already installed"));
+                }
+            }
+            Err(e) => {
+                MV_FAILED.lock().unwrap().push(zip);
+                toast(&ui, &e);
+            }
+        });
+    });
+}
+
+/// Looks for a newer MV zip in Downloads and installs it.
+fn watch_mv_downloads(weak: slint::Weak<MainWindow>, shared: Shared) {
+    if MV_BUSY.load(Ordering::SeqCst) == 1 {
+        return;
+    }
+    if let Some(zip) = backend_updates::mv_zip_in_downloads() {
+        if !MV_FAILED.lock().unwrap().contains(&zip) {
+            install_mv(weak, shared, zip, false);
+        }
+    }
 }
 
 /// Runs the downloaded installer. Returns true if it started (the app should then exit).
@@ -857,15 +936,39 @@ fn main() -> Result<(), slint::PlatformError> {
     updater::clean_old();
     {
         let w = ui.as_weak();
-        slint::Timer::single_shot(Duration::from_secs(3), move || check_for_updates(w, false));
+        let sh = shared.clone();
+        slint::Timer::single_shot(Duration::from_secs(3), move || {
+            check_for_updates(w.clone(), false);
+            update_backends(w, sh);
+        });
+    }
+    // ---- MV: install new zips that show up in Downloads (checked every 5 seconds)
+    let mv_timer = slint::Timer::default();
+    {
+        let w = ui.as_weak();
+        let sh = shared.clone();
+        mv_timer.start(TimerMode::Repeated, Duration::from_secs(5), move || watch_mv_downloads(w.clone(), sh.clone()));
+    }
+    {
+        let w = ui.as_weak();
+        let sh = shared.clone();
+        ui.on_install_mv_zip(move || {
+            let start = backend_updates::downloads_dir();
+            if let Some(zip) = sys::pick_zip_in("Select the MV zip from Discord", start.as_deref()) {
+                MV_FAILED.lock().unwrap().retain(|p| p != &zip);
+                install_mv(w.clone(), sh.clone(), zip, true);
+            }
+        });
     }
     let update_timer = slint::Timer::default();
     {
         let w = ui.as_weak();
+        let sh = shared.clone();
         update_timer.start(TimerMode::Repeated, Duration::from_secs(6 * 3600), move || {
             if PENDING_UPDATE.lock().unwrap().is_none() {
                 check_for_updates(w.clone(), false);
             }
+            update_backends(w.clone(), sh.clone());
         });
     }
 
