@@ -1,0 +1,40 @@
+[package]
+name = "hypershade"
+version = "1.0.0"
+edition = "2021"
+description = "HyperShade - lightweight Rust launcher for Roblox + shaders"
+build = "build.rs"
+
+[[bin]]
+name = "HyperShade"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-software", "software-renderer-systemfonts", "compat-1-2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.15", default-features = false }
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_System_SystemInformation",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
+  "Win32_System_Diagnostics_ToolHelp",
+] }
+
+[build-dependencies]
+slint-build = "1"
+embed-resource = "3"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

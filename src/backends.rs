@@ -1,0 +1,138 @@
+//! Backends: every folder inside `Backends` is one option in the launcher's dropdown.
+//! A folder is launched through its `backend.json` if it has one, otherwise its .exe is run.
+use crate::settings::{data_dir, Settings};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug)]
+pub struct Backend {
+    pub name: String,
+    pub exe: PathBuf,
+    pub args: Option<String>,
+    pub work_dir: PathBuf,
+    pub delay_secs: Option<u64>,
+    pub wait_for_roblox: bool,
+}
+
+/// Optional `backend.json` inside a backend folder. Every field is optional.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct BackendConfig {
+    /// Name shown in the dropdown (default: the folder name)
+    name: Option<String>,
+    /// Program to run, relative to the folder or absolute (default: the .exe in the folder)
+    exe: Option<String>,
+    /// Command line arguments
+    args: Option<String>,
+    /// Working directory, relative to the folder or absolute (default: the program's folder)
+    working_dir: Option<String>,
+    /// Seconds to wait after Roblox is detected (default: 2)
+    delay_secs: Option<u64>,
+    /// Wait for Roblox to be running before starting (default: true)
+    wait_for_roblox: Option<bool>,
+}
+
+/// Folders searched for backends: the app data folder and the folder next to the exe.
+pub fn roots() -> Vec<PathBuf> {
+    let mut v = vec![data_dir().join("Backends")];
+    if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("Backends"))) {
+        v.push(d);
+    }
+    v
+}
+
+fn resolve(base: &Path, p: &str) -> PathBuf {
+    let path = Path::new(p);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    }
+}
+
+fn auto_exe(dir: &Path, folder: &str) -> Option<PathBuf> {
+    let mut exes: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().map(|x| x.eq_ignore_ascii_case("exe")).unwrap_or(false))
+        .collect();
+    exes.sort();
+    exes.iter()
+        .find(|p| p.file_stem().map(|s| s.to_string_lossy().eq_ignore_ascii_case(folder)).unwrap_or(false))
+        .cloned()
+        .or_else(|| exes.into_iter().next())
+}
+
+fn load(dir: &Path) -> Option<Backend> {
+    let folder = dir.file_name()?.to_string_lossy().into_owned();
+    let cfg: BackendConfig = std::fs::read_to_string(dir.join("backend.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default();
+    let exe = match &cfg.exe {
+        Some(e) => resolve(dir, e),
+        None => auto_exe(dir, &folder)?,
+    };
+    if !exe.is_file() {
+        return None;
+    }
+    // never offer to launch HyperShade itself
+    if let (Some(me), Ok(other)) = (std::env::current_exe().ok().and_then(|m| std::fs::canonicalize(m).ok()), std::fs::canonicalize(&exe)) {
+        if me == other {
+            return None;
+        }
+    }
+    let work_dir = cfg
+        .working_dir
+        .as_deref()
+        .map(|w| resolve(dir, w))
+        .unwrap_or_else(|| exe.parent().unwrap_or(dir).to_path_buf());
+    Some(Backend {
+        name: cfg.name.filter(|n| !n.trim().is_empty()).unwrap_or(folder),
+        exe,
+        args: cfg.args.filter(|a| !a.trim().is_empty()),
+        work_dir,
+        delay_secs: cfg.delay_secs,
+        wait_for_roblox: cfg.wait_for_roblox.unwrap_or(true),
+    })
+}
+
+/// All backends found, sorted by name. A folder without a usable program is skipped.
+pub fn scan() -> Vec<Backend> {
+    let mut out: Vec<Backend> = Vec::new();
+    for root in roots() {
+        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+        let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        dirs.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+        for d in dirs {
+            if let Some(b) = load(&d) {
+                if !out.iter().any(|o| o.name.eq_ignore_ascii_case(&b.name)) {
+                    out.push(b);
+                }
+            }
+        }
+    }
+    out.sort_by_key(|b| b.name.to_lowercase());
+    out
+}
+
+/// Used when nothing valid is selected: a LunarShade build if present, otherwise the first one.
+fn default_pick(all: &[Backend]) -> Option<Backend> {
+    all.iter()
+        .find(|b| b.name.to_lowercase().starts_with("lunarshade"))
+        .or_else(|| all.first())
+        .cloned()
+}
+
+/// The backend chosen in the launcher, or the default if that one is gone.
+pub fn pick(all: &[Backend], s: &Settings) -> Option<Backend> {
+    match &s.backend {
+        Some(n) => all.iter().find(|b| b.name.eq_ignore_ascii_case(n)).cloned().or_else(|| default_pick(all)),
+        None => default_pick(all),
+    }
+}
+
+pub fn selected(s: &Settings) -> Option<Backend> {
+    pick(&scan(), s)
+}

@@ -1,0 +1,47 @@
+HYPERSHADE 1.0.0
+================
+- Renamed from "HyperShade Companion" to HyperShade (HyperShade.exe).
+- Rewritten in Rust (Slint software renderer) - small exe, low RAM, no .NET / WebView.
+- New glassy coral dashboard UI: sidebar, hero card with readiness ring, launch checklist, stat cards.
+- "Launch Roblox" now also starts assets\Original\HyperShade.exe alongside Roblox (toggle + delay in Settings).
+- Home screen simplified to two widgets (hero + one side card); the small stat cards were merged into them.
+- Light/dark mode and six accent colours (default blue) in Settings > Appearance.
+- Live launcher memory readout with sparkline.
+- Kept: ReShade 6.8.0 download/setup page, Roblox detection, SHA-256 check of the original files at build time.
+- Installer now puts HyperShade.exe + Payload.dll in {app}\assets\Original (per-user install by default).
+
+Not tested on real Windows: built on Linux (cross-compiled). Please report anything odd.
+
+Renamed the shader tool file and all text references from LunarShade to HyperShade.
+Installer now puts the launcher in %LOCALAPPDATA%\Programs\HyperShade and the other files in %LOCALAPPDATA%\HyperShade\Original.
+New logo (stacked layers).
+
+ReShade setup auto-targets the bundled shader tool; the app picker is no longer needed.
+Minimum launch delay is 10 seconds.
+Installer shows the HyperShade logo (setup icon and wizard images).
+
+Added an Effects tab: install or remove ReShade effect packs after ReShade itself is installed.
+Window corners are rounded.
+
+Effects: per-pack dropdown with an on/off switch for each effect. Added ReShade official shaders and OtisFX packs.
+
+ReShade install is automatic: it copies the bundled ReShade DLL, config and core effects into the shader tool folder. No wizard.
+
+Effects tab scrolls. Packs show their effect list before installing (Preview effects). Install reuses the downloaded pack.
+
+Effects tab now uses a bundled shader library instead of GitHub downloads. Added search and Install all. The library is unpacked on first launch.
+
+Library zip is found automatically in Downloads (as reshade-shaders.zip or ReShadeLibrary.zip). Added Choose library zip… to pick it manually.
+
+ReShade's in-game menu is styled automatically (rounded, colours follow the app's accent and light/dark mode) and re-applied on every launch.
+
+Performance card in Settings: Lean mode (skip loading disabled effects, no FPS overlay), Turn off all effects, and a ReShade on/off test switch.
+
+ReShade FPS counter stays visible with the menu closed (Settings > Performance toggle). Lean mode no longer hides it.
+The shader tool now waits for Roblox to be running (plus one second) before it starts.
+
+
+Backends: a dropdown on the Dashboard lists every folder in Backends (Lunarshade is included). Add folders to add options; each runs its .exe or the custom instructions in backend.json.
+Removed the frame generation card for now.
+
+The Backend dropdown is now a floating menu (labelled field, underline, hover rows). The bundled Lunarshade files were removed: add backends to the Backends folder yourself. The build no longer checks any file names or hashes. Added a license/disclaimer in Settings, DISCLAIMER.txt and the installer.

@@ -1,0 +1,5 @@
+﻿target/
+dist/
+/HyperShade.exe
+# Third-party backends are bundled into the installer, not kept in the source
+Backends/*/

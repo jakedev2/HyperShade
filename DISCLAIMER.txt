@@ -1,0 +1,23 @@
+HYPERSHADE - LICENSE AND DISCLAIMER
+===================================
+
+Backends
+--------
+HyperShade does not include, host, modify or distribute any backend. Backends are
+third-party programs. Download them only from their official website or Discord, and
+follow their own terms and licenses. All rights to a backend belong to its creators.
+
+Independent project
+-------------------
+HyperShade is an independent launcher. It is not affiliated with or endorsed by Roblox
+Corporation, ReShade or the authors of any backend. Third-party tools can break Roblox's
+Terms of Use or be flagged by its anti-cheat, so you use them at your own risk.
+
+Third-party software
+--------------------
+ReShade is made by crosire and is used under its own license (reshade.me). Effect packs
+belong to their authors and keep their own licenses.
+
+No warranty
+-----------
+HyperShade is provided "as is", without warranty of any kind.

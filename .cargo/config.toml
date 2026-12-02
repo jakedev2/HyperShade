@@ -1,0 +1,2 @@
+# Default: build with the normal MSVC toolchain. Nothing needed here.
+# (Cross-compiling from Linux: see README, "Cross-compile".)

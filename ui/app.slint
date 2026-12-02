@@ -1,0 +1,1793 @@
+
+// HyperShade UI - glassy dashboard with runtime theming (accent colour + light/dark).
+// Colours come from the Theme global, which Rust fills in (see src/theme.rs).
+
+global Icons {
+    out property <image> grid: @image-url("img/grid_18.png");
+    out property <image> logo: @image-url("img/logo_40.png");
+    out property <image> chevron: @image-url("img/chevron_16.png");
+    out property <image> chevron-up: @image-url("img/chevron_up_16.png");
+    out property <image> shader: @image-url("img/shader_18.png");
+    out property <image> gear: @image-url("img/gear_18.png");
+    out property <image> play: @image-url("img/play.png");
+    out property <image> arrow-ur: @image-url("img/arrow_ur_14.png");
+    out property <image> moon: @image-url("img/moon.png");
+    out property <image> check: @image-url("img/check_14.png");
+    out property <image> plus: @image-url("img/plus_14.png");
+    out property <image> minus: @image-url("img/minus_14.png");
+    out property <image> close: @image-url("img/close_14.png");
+    out property <image> download: @image-url("img/download_14.png");
+    out property <image> list: @image-url("img/list_18.png");
+    out property <image> cpu: @image-url("img/cpu.png");
+    out property <image> cube: @image-url("img/cube.png");
+    out property <image> folder: @image-url("img/folder_14.png");
+    out property <image> list-sm: @image-url("img/list_14.png");
+    out property <image> folder-md: @image-url("img/folder_16.png");
+    out property <image> check-sm: @image-url("img/check_13.png");
+}
+
+
+export global Theme {
+    in property <bool> dark: true;
+    in property <image> bg-image;
+    in property <color> veil: #00000026;
+    in property <color> hero-1: #6AA8FF;
+    in property <color> hero-2: #3F78F0;
+    in property <color> hero-3: #2B4FCF;
+    in property <color> accent: #4F8CFF;
+    in property <color> accent-deep: #2B4FCF;
+    in property <color> accent-text: #9CC2FF;
+    in property <color> text: #ffffff;
+    in property <color> muted: #ffffffb3;
+    in property <color> faint: #ffffff80;
+    in property <color> glass: #ffffff1f;
+    in property <color> glass-border: #ffffff3a;
+    in property <color> glass-hi: #ffffff22;
+    in property <color> pill-bg: #ffffff22;
+    in property <color> pill-border: #ffffff40;
+    in property <color> nav-bg: #ffffff;
+    in property <color> nav-fg: #1b2438;
+    in property <color> btn-dark: #0f1524;
+    in property <color> spark: #ffffff;
+    out property <[color]> swatches: [#4F8CFF, #8B6CF5, #F0724F, #2FBF93, #EA5F8B, #F29B2E];
+}
+
+component Ico {
+    in property <image> src;
+    in property <color> tint: white;
+    in property <length> px: 18px;
+    width: px;
+    height: px;
+    Image {
+        source: root.src;
+        colorize: root.tint;
+        width: 100%;
+        height: 100%;
+        image-fit: contain;
+    }
+}
+
+// Frosted-glass panel
+component Glass inherits Rectangle {
+    in property <length> r: 28px;
+    background: Theme.glass;
+    border-radius: r;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    clip: true;
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.glass-hi 0%, #ffffff00 40%);
+    }
+}
+
+component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    // 0 = white (on accent), 1 = dark, 2 = outline (on accent), 3 = themed glass
+    in property <int> kind: 0;
+    in property <bool> enabled: true;
+    callback clicked();
+    private property <color> fg: kind == 0 ? Theme.accent-deep : kind == 3 ? Theme.text : white;
+    height: 40px;
+    border-radius: 20px;
+    background: kind == 0 ? white : kind == 1 ? Theme.btn-dark : kind == 3 ? Theme.pill-bg : #ffffff22;
+    border-width: kind >= 2 ? 1px : 0px;
+    border-color: kind == 3 ? Theme.pill-border : #ffffff59;
+    opacity: !enabled ? 0.5 : (ta.has-hover ? 0.88 : 1.0);
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 8px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: 13px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        if root.icon.width > 0: Rectangle {
+            width: 14px;
+            Ico {
+                src: root.icon;
+                tint: root.fg;
+                px: 14px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+}
+
+component ChoiceButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 38px;
+    width: label.preferred-width + 40px;
+    border-radius: 19px;
+    background: selected ? Theme.accent : Theme.pill-bg;
+    border-width: 1px;
+    border-color: selected ? #ffffff00 : Theme.pill-border;
+    label := Text {
+        text: root.text;
+        color: root.selected ? white : Theme.text;
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component RoundButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+    background: ta.has-hover ? Theme.glass-border : Theme.pill-bg;
+    border-width: 1px;
+    border-color: Theme.pill-border;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    Ico {
+        src: root.icon;
+        tint: Theme.text;
+        px: 14px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> active;
+    callback clicked();
+    height: 46px;
+    border-radius: 23px;
+    background: active ? Theme.nav-bg : (ta.has-hover ? Theme.pill-bg : #ffffff00);
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        spacing: 12px;
+        Rectangle {
+            width: 18px;
+            Ico {
+                src: root.icon;
+                tint: root.active ? Theme.nav-fg : Theme.text;
+                px: 18px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.nav-fg : Theme.text;
+            font-size: 14px;
+            font-weight: root.active ? 700 : 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Toggle inherits Rectangle {
+    in-out property <bool> on;
+    callback toggled(bool);
+    width: 50px;
+    height: 28px;
+    border-radius: 14px;
+    background: on ? Theme.accent : Theme.pill-bg;
+    border-width: 1px;
+    border-color: on ? #ffffff00 : Theme.pill-border;
+    Rectangle {
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: white;
+        y: 3px;
+        x: root.on ? 25px : 3px;
+        animate x { duration: 140ms; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.on = !root.on;
+            root.toggled(root.on);
+        }
+    }
+}
+
+// Pill used on top of the accent-coloured hero (always white text)
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> dot: #ffffff00;
+    background: #ffffff30;
+    border-radius: 13px;
+    height: 26px;
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 7px;
+        if root.dot.alpha > 0: Rectangle {
+            width: 7px;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: root.dot;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.text;
+            color: white;
+            font-size: 11px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component CheckRow inherits Rectangle {
+    in property <string> name;
+    in property <string> detail;
+    in property <bool> ok;
+    height: 44px;
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            width: 28px;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                y: (parent.height - self.height) / 2;
+                background: root.ok ? Theme.accent : #ffffff00;
+                border-width: root.ok ? 0px : 1.5px;
+                border-color: Theme.faint;
+                if root.ok: Ico {
+                    src: Icons.check-sm;
+                    tint: white;
+                    px: 13px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.name;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail;
+                color: Theme.faint;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component Card inherits Glass {
+    in property <string> eyebrow;
+    in property <string> title;
+    in property <string> body;
+    in property <bool> elide-body: false;
+    VerticalLayout {
+        padding: 22px;
+        spacing: 8px;
+        Text {
+            text: root.eyebrow;
+            color: Theme.accent-text;
+            font-size: 11px;
+            font-weight: 800;
+        }
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 17px;
+            font-weight: 700;
+        }
+        if root.body != "": Text {
+            text: root.body;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: root.elide-body ? no-wrap : word-wrap;
+            overflow: elide;
+        }
+        @children
+    }
+}
+
+export struct FxItem {
+    rel: string,
+    name: string,
+    enabled: bool,
+}
+
+export struct EffectItem {
+    id: string,
+    name: string,
+    desc: string,
+    installed: bool,
+    busy: bool,
+    fx: [FxItem],
+    expanded: bool,
+}
+
+component EffectRow inherits Glass {
+    r: 20px;
+    in property <string> name;
+    in property <string> desc;
+    in property <bool> installed;
+    in property <bool> busy;
+    in property <string> pack-id;
+    in property <[FxItem]> fx;
+    in property <bool> expanded;
+    callback install();
+    callback remove();
+    callback toggle-expand();
+    callback toggle-fx(string);
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.name;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.desc;
+                    color: Theme.muted;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+            HorizontalLayout {
+                horizontal-stretch: 0;
+                alignment: end;
+                spacing: 8px;
+                PillButton {
+                    horizontal-stretch: 0;
+                    text: root.expanded ? "Hide effects" : "Effects (" + root.fx.length + ")";
+                    kind: 3;
+                    clicked => {
+                        root.toggle-expand();
+                    }
+                }
+                if root.installed && root.pack-id != "_core": PillButton {
+                    horizontal-stretch: 0;
+                    text: "Remove";
+                    kind: 3;
+                    clicked => {
+                        root.remove();
+                    }
+                }
+                if !root.installed: PillButton {
+                    horizontal-stretch: 0;
+                    text: root.busy ? "Working…" : "Install";
+                    kind: 0;
+                    enabled: !root.busy;
+                    clicked => {
+                        root.install();
+                    }
+                }
+            }
+        }
+        if !root.installed && root.expanded: VerticalLayout {
+            spacing: 6px;
+            if root.busy: Text {
+                text: "Loading effects…";
+                color: Theme.muted;
+                font-size: 12px;
+            }
+            if !root.busy && root.fx.length == 0: Text {
+                text: "No effects were found in this pack.";
+                color: Theme.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            for f in root.fx: Rectangle {
+                height: 36px;
+                border-radius: 12px;
+                background: Theme.pill-bg;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    Text {
+                        text: f.name;
+                        color: Theme.text;
+                        font-size: 13px;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        if root.installed && root.expanded: VerticalLayout {
+            spacing: 6px;
+            for f in root.fx: Rectangle {
+                height: 42px;
+                border-radius: 14px;
+                background: Theme.pill-bg;
+                border-width: 1px;
+                border-color: Theme.pill-border;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    Text {
+                        text: f.name;
+                        color: f.enabled ? Theme.text : Theme.faint;
+                        font-size: 13px;
+                        font-weight: 600;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: f.enabled ? "On" : "Off";
+                        color: Theme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Toggle {
+                            on: f.enabled;
+                            toggled => {
+                                root.toggle-fx(f.rel);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "HyperShade";
+    icon: @image-url("img/icon64.png");
+    no-frame: true;
+    background: Theme.dark ? #0b1020 : #e8eefb;
+    default-font-family: "Segoe UI";
+    preferred-width: 1200px;
+    preferred-height: 700px;
+    min-width: 1040px;
+    min-height: 660px;
+
+    // ---- state from Rust ----
+    in-out property <int> page: 0;
+    in property <string> greeting;
+    in property <string> subtitle;
+    in property <string> user-name;
+    in property <string> user-initial;
+    in property <string> date-day;
+    in property <string> date-weekday;
+    in property <string> date-month-year;
+    in property <bool> roblox-ok;
+    in property <string> roblox-detail;
+    in property <bool> lunar-ok;
+    in property <string> lunar-detail;
+    in property <[string]> backend-names;
+    in property <string> backend-current: "None";
+    in-out property <bool> backend-open: false;
+    callback select-backend(string);
+    callback open-backends-folder();
+    in property <bool> reshade-ok;
+    in property <string> reshade-detail;
+    in property <string> target-detail;
+    in property <string> reshade-version;
+    in property <bool> launch-ready;
+    in property <int> ready-pct;
+    in property <image> ring-image;
+    in property <string> ram-text;
+    in property <image> spark-image;
+    in property <string> status-text;
+    in property <string> update-version;
+    in property <string> update-status: "Checks for updates automatically";
+    in-out property <bool> update-prompt: false;
+    callback install-update();
+    callback dismiss-update();
+    callback check-updates();
+    in property <string> install-status;
+    in property <bool> busy;
+    in property <string> app-version;
+    in property <int> accent-index: 0;
+    in-out property <bool> auto-launch: true;
+
+    // ---- actions handled in Rust ----
+    callback launch-roblox();
+    callback download-reshade();
+    callback choose-setup();
+    callback browse-target();
+    callback run-setup();
+    callback browse-roblox();
+    callback detect-roblox();
+    callback open-reshade-site();
+    callback open-activity-log();
+    callback set-auto-launch(bool);
+    callback set-dark(bool);
+    callback set-accent(int);
+    in property <[EffectItem]> effects;
+    in property <string> effects-status;
+    callback install-effect(string);
+    callback remove-effect(string);
+    callback toggle-expand(string);
+    callback toggle-fx(string, string);
+    callback search-changed(string);
+    callback install-all();
+    callback choose-library();
+    callback set-lean(bool);
+    callback set-show-fps(bool);
+    in-out property <bool> show-fps: true;
+    callback set-reshade-enabled(bool);
+    callback disable-all-effects();
+    in-out property <bool> lean-reshade: true;
+    in property <bool> reshade-enabled: true;
+    in property <bool> fx-busy;
+    callback minimize();
+    callback close-app();
+    callback move-window(length, length);
+
+    // ---- backdrop ----
+    Image {
+        source: Theme.bg-image;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+    }
+    Rectangle {
+        background: Theme.veil;
+    }
+
+    // ---- drag handle (frameless window) ----
+    TouchArea {
+        y: 0px;
+        height: 78px;
+        property <length> grab-x;
+        property <length> grab-y;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                grab-x = self.mouse-x;
+                grab-y = self.mouse-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.move-window(self.mouse-x - grab-x, self.mouse-y - grab-y);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding: 20px;
+        spacing: 18px;
+
+        // ================= SIDEBAR =================
+        Glass {
+            width: 236px;
+            r: 32px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 11px;
+                    height: 44px;
+                    Image {
+                            width: 40px;
+                            height: 40px;
+                            source: Icons.logo;
+                            image-fit: contain;
+                        }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: "HyperShade";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Shader launcher";
+                            color: Theme.faint;
+                            font-size: 11px;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 40px;
+                    border-radius: 20px;
+                    background: Theme.pill-bg;
+                    border-width: 1px;
+                    border-color: Theme.pill-border;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        spacing: 9px;
+                        Rectangle {
+                            width: 8px;
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: root.launch-ready ? #3fc26e : #f0a43c;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                        Text {
+                            text: root.launch-ready ? "Ready to launch" : "Setup needed";
+                            color: Theme.text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 34px;
+                    Text {
+                        text: "MAIN";
+                        color: Theme.faint;
+                        font-size: 10px;
+                        font-weight: 800;
+                        x: 10px;
+                        y: parent.height - self.height - 4px;
+                    }
+                }
+                NavItem {
+                    label: "Dashboard";
+                    icon: Icons.grid;
+                    active: root.page == 0;
+                    clicked => {
+                        root.page = 0;
+                    }
+                }
+                NavItem {
+                    label: "ReShade setup";
+                    icon: Icons.shader;
+                    active: root.page == 1;
+                    clicked => {
+                        root.page = 1;
+                    }
+                }
+                Rectangle {
+                    height: 34px;
+                    Text {
+                        text: "TOOLS";
+                        color: Theme.faint;
+                        font-size: 10px;
+                        font-weight: 800;
+                        x: 10px;
+                        y: parent.height - self.height - 4px;
+                    }
+                }
+                NavItem {
+                    label: "Effects";
+                    icon: Icons.list;
+                    active: root.page == 3;
+                    clicked => {
+                        root.page = 3;
+                    }
+                }
+                Rectangle {
+                    height: 34px;
+                    Text {
+                        text: "SYSTEM";
+                        color: Theme.faint;
+                        font-size: 10px;
+                        font-weight: 800;
+                        x: 10px;
+                        y: parent.height - self.height - 4px;
+                    }
+                }
+                NavItem {
+                    label: "Settings";
+                    icon: Icons.gear;
+                    active: root.page == 2;
+                    clicked => {
+                        root.page = 2;
+                    }
+                }
+
+                Rectangle { }
+
+                Rectangle {
+                    height: 58px;
+                    border-radius: 29px;
+                    background: Theme.pill-bg;
+                    border-width: 1px;
+                    border-color: Theme.pill-border;
+                    HorizontalLayout {
+                        padding: 9px;
+                        padding-right: 14px;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 40px;
+                            height: 40px;
+                            border-radius: 20px;
+                            background: @linear-gradient(135deg, Theme.hero-1 0%, Theme.hero-3 100%);
+                            Text {
+                                text: root.user-initial;
+                                color: white;
+                                font-size: 16px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: root.user-name;
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: "HyperShade " + root.app-version;
+                                color: Theme.faint;
+                                font-size: 10px;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ================= MAIN COLUMN =================
+        VerticalLayout {
+            spacing: 16px;
+
+            // header
+            HorizontalLayout {
+                height: 62px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    Text {
+                        text: root.page == 0 ? root.greeting : root.page == 1 ? "ReShade setup" : root.page == 3 ? "Effects" : "Settings";
+                        color: Theme.text;
+                        font-size: 30px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.page == 0 ? root.subtitle : root.page == 1 ? "Official ReShade installer for standalone apps" : root.page == 3 ? "Add shader effects to ReShade" : "Paths, launch behaviour and appearance";
+                        color: Theme.muted;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                }
+                Rectangle {
+                    width: 8px;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PillButton {
+                        text: "Activity log";
+                        icon: Icons.list-sm;
+                        kind: 3;
+                        clicked => {
+                            root.open-activity-log();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PillButton {
+                        text: "Launch Roblox";
+                        icon: Icons.plus;
+                        kind: 1;
+                        clicked => {
+                            root.launch-roblox();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    RoundButton {
+                        icon: Icons.minus;
+                        clicked => {
+                            root.minimize();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    RoundButton {
+                        icon: Icons.close;
+                        clicked => {
+                            root.close-app();
+                        }
+                    }
+                }
+            }
+
+            // ---------------- DASHBOARD (two widgets) ----------------
+            if root.page == 0: HorizontalLayout {
+                spacing: 16px;
+                vertical-stretch: 1;
+
+                // hero: status, readiness ring, quick facts and the launch button
+                hero := Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 34px;
+                    clip: true;
+                    background: @linear-gradient(135deg, Theme.hero-1 0%, Theme.hero-2 52%, Theme.hero-3 100%);
+                    border-width: 1px;
+                    border-color: #ffffff59;
+                    Rectangle {
+                        background: @linear-gradient(170deg, #ffffff3c 0%, #ffffff00 48%);
+                    }
+                    VerticalLayout {
+                        padding: 30px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            alignment: start;
+                            Chip {
+                                text: "HyperShade " + root.app-version + "  ·  Rust";
+                                dot: #ffffffff;
+                            }
+                        }
+                        Rectangle { }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 12px;
+                                VerticalLayout {
+                                    spacing: 0px;
+                                    Text {
+                                        text: "Your shaders are";
+                                        color: white;
+                                        font-size: 38px;
+                                        font-weight: 700;
+                                    }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        spacing: 11px;
+                                        Text {
+                                            text: root.launch-ready ? "ready to" : "almost";
+                                            color: white;
+                                            font-size: 38px;
+                                            font-weight: 700;
+                                        }
+                                        Text {
+                                            text: root.launch-ready ? "shine" : "there";
+                                            color: #ffffffe6;
+                                            font-family: "Georgia";
+                                            font-italic: true;
+                                            font-size: 42px;
+                                            font-weight: 400;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.launch-ready ? "One click opens Roblox and starts your shader tool right alongside it." : "Finish the checklist on the right, then you are one click from launch.";
+                                    color: #ffffffd9;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 176px;
+                                    height: 176px;
+                                    Image {
+                                        source: root.ring-image;
+                                        width: 100%;
+                                        height: 100%;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 0px;
+                                        Text {
+                                            text: root.ready-pct + "%";
+                                            color: white;
+                                            font-size: 34px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                        }
+                                        Text {
+                                            text: "ready";
+                                            color: #ffffffcc;
+                                            font-size: 12px;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { }
+                        // quick facts strip (replaces the old row of small cards)
+                        Rectangle {
+                            height: 84px;
+                            border-radius: 26px;
+                            background: #ffffff26;
+                            border-width: 1px;
+                            border-color: #ffffff40;
+                            HorizontalLayout {
+                                padding-left: 26px;
+                                padding-right: 26px;
+                                alignment: space-between;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: root.auto-launch ? "ON" : "OFF";
+                                        color: white;
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: "auto-start";
+                                        color: #ffffffc0;
+                                        font-size: 11px;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: "Auto";
+                                        color: white;
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: "detects Roblox";
+                                        color: #ffffffc0;
+                                        font-size: 11px;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: root.reshade-version;
+                                        color: white;
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: "ReShade";
+                                        color: #ffffffc0;
+                                        font-size: 11px;
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            PillButton {
+                                text: "Launch Roblox";
+                                icon: Icons.arrow-ur;
+                                kind: 0;
+                                height: 48px;
+                                border-radius: 24px;
+                                clicked => {
+                                    root.launch-roblox();
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                backend-field := Rectangle {
+                                    width: 230px;
+                                    height: 48px;
+                                    border-radius: 24px;
+                                    background: #ffffff2e;
+                                    Text {
+                                        x: 22px;
+                                        y: 6px;
+                                        text: "Backend";
+                                        color: #ffffffd9;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                    }
+                                    Text {
+                                        x: 22px;
+                                        y: 22px;
+                                        width: parent.width - 66px;
+                                        text: root.backend-names.length == 0 ? "No backends found" : root.backend-current;
+                                        color: white;
+                                        font-size: 14px;
+                                        font-weight: 700;
+                                        overflow: elide;
+                                    }
+                                    Image {
+                                        source: root.backend-open ? Icons.chevron-up : Icons.chevron;
+                                        colorize: white;
+                                        x: parent.width - 38px;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 16px;
+                                        height: 16px;
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.backend-open = !root.backend-open;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.backend-open: TouchArea {
+                        clicked => {
+                            root.backend-open = false;
+                        }
+                    }
+                    if root.backend-open: Rectangle {
+                        x: backend-field.absolute-position.x - hero.absolute-position.x;
+                        y: backend-field.absolute-position.y - hero.absolute-position.y - self.height - 8px;
+                        width: backend-field.width;
+                        height: (root.backend-names.length == 0 ? 2 : root.backend-names.length + 1) * 44px + 12px;
+                        // soft shadow
+                        Rectangle {
+                            y: 5px;
+                            border-radius: 18px;
+                            background: #00000033;
+                        }
+                        Rectangle {
+                            x: 2px;
+                            y: 8px;
+                            width: parent.width - 4px;
+                            border-radius: 18px;
+                            background: #0000001c;
+                        }
+                        Rectangle {
+                            border-radius: 18px;
+                            background: Theme.dark ? #101733 : #ffffff;
+                            border-width: 1px;
+                            border-color: Theme.dark ? #ffffff26 : #00000014;
+                            clip: true;
+                            VerticalLayout {
+                                padding-top: 6px;
+                                padding-bottom: 6px;
+                                if root.backend-names.length == 0: Rectangle {
+                                    height: 44px;
+                                    Text {
+                                        x: 16px;
+                                        text: "No backends found";
+                                        color: Theme.dark ? #ffffffa6 : #14203a99;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                        height: parent.height;
+                                    }
+                                }
+                                for n in root.backend-names: Rectangle {
+                                    height: 44px;
+                                    background: row-ta.has-hover ? (Theme.dark ? #ffffff1c : #0000000f) : #00000000;
+                                    HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 14px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: n;
+                                            color: n == root.backend-current ? Theme.accent : (Theme.dark ? #ffffff : #14203a);
+                                            font-size: 14px;
+                                            font-weight: n == root.backend-current ? 700 : 500;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                        }
+                                        if n == root.backend-current: Rectangle {
+                                            width: 14px;
+                                            Ico {
+                                                src: Icons.check;
+                                                tint: Theme.accent;
+                                                px: 14px;
+                                                y: (parent.height - self.height) / 2;
+                                            }
+                                        }
+                                    }
+                                    row-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.select-backend(n);
+                                            root.backend-open = false;
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 44px;
+                                    background: folder-ta.has-hover ? (Theme.dark ? #ffffff1c : #0000000f) : #00000000;
+                                    HorizontalLayout {
+                                        padding-left: 16px;
+                                        spacing: 10px;
+                                        Rectangle {
+                                            width: 16px;
+                                            Ico {
+                                                src: Icons.folder-md;
+                                                tint: Theme.dark ? #ffffffa6 : #14203a99;
+                                                px: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                            }
+                                        }
+                                        Text {
+                                            text: "Open Backends folder";
+                                            color: Theme.dark ? #ffffffa6 : #14203a99;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    folder-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.open-backends-folder();
+                                            root.backend-open = false;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // side card: date, checklist, memory and launch order in one widget
+                Glass {
+                    width: 330px;
+                    r: 34px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            Text {
+                                text: root.date-day;
+                                color: Theme.accent-text;
+                                font-size: 46px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Text {
+                                    text: root.date-weekday;
+                                    color: Theme.text;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: root.date-month-year;
+                                    color: Theme.faint;
+                                    font-size: 12px;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.glass-border;
+                        }
+                        Text {
+                            text: "LAUNCH CHECKLIST";
+                            color: Theme.faint;
+                            font-size: 10px;
+                            font-weight: 800;
+                        }
+                        CheckRow {
+                            name: "Roblox Player";
+                            detail: root.roblox-detail;
+                            ok: root.roblox-ok;
+                        }
+                        CheckRow {
+                            name: root.backend-current;
+                            detail: root.lunar-detail;
+                            ok: root.lunar-ok;
+                        }
+                        CheckRow {
+                            name: "ReShade setup";
+                            detail: root.reshade-detail;
+                            ok: root.reshade-ok;
+                        }
+                        Rectangle { }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.glass-border;
+                        }
+                        HorizontalLayout {
+                            height: 52px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 1px;
+                                Text {
+                                    text: "LAUNCHER MEMORY";
+                                    color: Theme.faint;
+                                    font-size: 10px;
+                                    font-weight: 800;
+                                }
+                                Text {
+                                    text: root.ram-text;
+                                    color: Theme.text;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                }
+                            }
+                            Rectangle {
+                                width: 120px;
+                                Image {
+                                    source: root.spark-image;
+                                    colorize: Theme.spark;
+                                    width: 120px;
+                                    height: 34px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 52px;
+                            border-radius: 18px;
+                            background: Theme.pill-bg;
+                            border-width: 1px;
+                            border-color: Theme.pill-border;
+                            VerticalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: "Launch order";
+                                    color: Theme.faint;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: root.auto-launch ? "Roblox  →  " + root.backend-current + " (when Roblox opens)" : "Roblox only (auto-start is off)";
+                                    color: Theme.text;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------- RESHADE SETUP ----------------
+            if root.page == 1: VerticalLayout {
+                spacing: 14px;
+                vertical-stretch: 1;
+                Card {
+                    eyebrow: "STEP 1  ·  OFFICIAL RESHADE";
+                    title: "Download the official setup tool";
+                    body: root.reshade-detail;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        PillButton {
+                            text: root.busy ? "Downloading…" : "Download ReShade " + root.reshade-version;
+                            icon: Icons.download;
+                            kind: 0;
+                            enabled: !root.busy;
+                            clicked => {
+                                root.download-reshade();
+                            }
+                        }
+                        PillButton {
+                            text: "Choose existing";
+                            icon: Icons.folder;
+                            kind: 3;
+                            clicked => {
+                                root.choose-setup();
+                            }
+                        }
+                        PillButton {
+                            text: "reshade.me";
+                            icon: Icons.arrow-ur;
+                            kind: 3;
+                            clicked => {
+                                root.open-reshade-site();
+                            }
+                        }
+                    }
+                }
+                Card {
+                    eyebrow: "STEP 2  ·  TARGET APPLICATION";
+                    title: "Choose a standalone app";
+                    body: root.target-detail;
+                    HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            text: "Browse for application (.exe)";
+                            icon: Icons.folder;
+                            kind: 3;
+                            clicked => {
+                                root.browse-target();
+                            }
+                        }
+                    }
+                }
+                Card {
+                    eyebrow: "STEP 3  ·  OPEN RESHADE SETUP";
+                    title: "Install ReShade into the shader tool";
+                    body: "Copies ReShade and its core effects into the shader tool's folder. No wizard. Add effects on the Effects tab.";
+                    HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            text: "Install ReShade now";
+                            icon: Icons.arrow-ur;
+                            kind: 0;
+                            enabled: !root.busy;
+                            clicked => {
+                                root.run-setup();
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.install-status;
+                        color: Theme.muted;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                Rectangle { }
+            }
+
+            // ---------------- EFFECTS ----------------
+            if root.page == 3: Flickable {
+                vertical-stretch: 1;
+                horizontal-stretch: 1;
+                interactive: true;
+                content-width: self.width;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                width: parent.width;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 46px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 23px;
+                        background: Theme.pill-bg;
+                        border-width: 1px;
+                        border-color: Theme.pill-border;
+                        Text {
+                            x: 18px;
+                            y: (parent.height - self.height) / 2;
+                            text: "Search effects and packs";
+                            color: Theme.faint;
+                            font-size: 13px;
+                            visible: search-input.text == "";
+                        }
+                        search-input := TextInput {
+                            x: 18px;
+                            y: (parent.height - self.height) / 2;
+                            width: parent.width - 36px;
+                            color: Theme.text;
+                            font-size: 13px;
+                            single-line: true;
+                            edited => {
+                                root.search-changed(self.text);
+                            }
+                        }
+                    }
+                    PillButton {
+                        text: "Choose library zip…";
+                        kind: 3;
+                        enabled: !root.fx-busy;
+                        clicked => {
+                            root.choose-library();
+                        }
+                    }
+                    PillButton {
+                        text: root.fx-busy ? "Installing…" : "Install all";
+                        kind: 0;
+                        enabled: !root.fx-busy;
+                        clicked => {
+                            root.install-all();
+                        }
+                    }
+                }
+                Text {
+                    text: root.effects-status;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                for e in root.effects: EffectRow {
+                    pack-id: e.id;
+                    name: e.name;
+                    desc: e.desc;
+                    installed: e.installed;
+                    busy: e.busy;
+                    fx: e.fx;
+                    expanded: e.expanded;
+                    install => {
+                        root.install-effect(e.id);
+                    }
+                    remove => {
+                        root.remove-effect(e.id);
+                    }
+                    toggle-expand => {
+                        root.toggle-expand(e.id);
+                    }
+                    toggle-fx(rel) => {
+                        root.toggle-fx(e.id, rel);
+                    }
+                }
+                Rectangle { }
+                }
+            }
+
+            // ---------------- SETTINGS ----------------
+            if root.page == 2: Flickable {
+                vertical-stretch: 1;
+                horizontal-stretch: 1;
+                interactive: true;
+                content-width: self.width;
+                content-height: sett.preferred-height;
+                sett := VerticalLayout {
+                width: parent.width;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    Card {
+                        horizontal-stretch: 1;
+                        eyebrow: "ROBLOX";
+                        title: "Roblox Player";
+                        body: root.roblox-detail;
+                        elide-body: true;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            PillButton {
+                                text: "Detect";
+                                kind: 0;
+                                clicked => {
+                                    root.detect-roblox();
+                                }
+                            }
+                            PillButton {
+                                text: "Browse…";
+                                icon: Icons.folder;
+                                kind: 3;
+                                clicked => {
+                                    root.browse-roblox();
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        horizontal-stretch: 1;
+                        eyebrow: "BACKEND";
+                        title: root.backend-current;
+                        body: root.lunar-detail;
+                        elide-body: true;
+                        HorizontalLayout {
+                            alignment: start;
+                            PillButton {
+                                text: "Open Backends folder";
+                                icon: Icons.folder;
+                                kind: 3;
+                                clicked => {
+                                    root.open-backends-folder();
+                                }
+                            }
+                        }
+                    }
+                }
+                Card {
+                    eyebrow: "LAUNCH BEHAVIOUR";
+                    title: "Start the backend with Roblox";
+                    body: "When you press Launch Roblox, HyperShade watches for Roblox to open and starts the selected backend 2 seconds later.";
+                    HorizontalLayout {
+                        spacing: 14px;
+                        height: 40px;
+                        Toggle {
+                            on: root.auto-launch;
+                            toggled(v) => {
+                                root.auto-launch = v;
+                                root.set-auto-launch(v);
+                            }
+                        }
+                        Text {
+                            text: root.auto-launch ? "On" : "Off";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
+                    }
+                }
+                Card {
+                    eyebrow: "PERFORMANCE";
+                    title: "ReShade frame rate";
+                    body: "Lean mode loads only the effects you switch on. The FPS counter stays visible in game, even with the menu closed.";
+                    HorizontalLayout {
+                        spacing: 14px;
+                        height: 40px;
+                        Toggle {
+                            on: root.lean-reshade;
+                            toggled(v) => {
+                                root.lean-reshade = v;
+                                root.set-lean(v);
+                            }
+                        }
+                        Text {
+                            text: "Lean mode";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
+                        PillButton {
+                            text: "Turn off all effects";
+                            kind: 3;
+                            clicked => {
+                                root.disable-all-effects();
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        height: 40px;
+                        Toggle {
+                            on: root.show-fps;
+                            toggled(v) => {
+                                root.show-fps = v;
+                                root.set-show-fps(v);
+                            }
+                        }
+                        Text {
+                            text: "Always show ReShade FPS counter";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        height: 40px;
+                        Toggle {
+                            on: root.reshade-enabled;
+                            toggled(v) => {
+                                root.set-reshade-enabled(v);
+                            }
+                        }
+                        Text {
+                            text: "ReShade enabled (turn off to test FPS)";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
+                    }
+                }
+                Card {
+                    eyebrow: "APPEARANCE";
+                    title: "Theme";
+                    body: "";
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 40px;
+                        Text {
+                            text: "Mode";
+                            color: Theme.muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            width: 64px;
+                        }
+                        ChoiceButton {
+                            text: "Dark";
+                            selected: Theme.dark;
+                            clicked => {
+                                root.set-dark(true);
+                            }
+                        }
+                        ChoiceButton {
+                            text: "Light";
+                            selected: !Theme.dark;
+                            clicked => {
+                                root.set-dark(false);
+                            }
+                        }
+                        Rectangle { }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        height: 42px;
+                        Text {
+                            text: "Accent";
+                            color: Theme.muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            width: 62px;
+                        }
+                        for c[i] in Theme.swatches: Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            y: 4px;
+                            border-radius: 17px;
+                            background: c;
+                            border-width: root.accent-index == i ? 3px : 1px;
+                            border-color: root.accent-index == i ? Theme.text : #ffffff66;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.set-accent(i);
+                                }
+                            }
+                        }
+                        Rectangle { }
+                    }
+                }
+                Card {
+                    eyebrow: "UPDATES";
+                    title: "HyperShade v" + root.app-version;
+                    body: root.update-status + ". New versions download in the background and install when you restart HyperShade.";
+                    HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            text: root.update-version != "" ? "Install v" + root.update-version : "Check for updates";
+                            icon: Icons.download;
+                            kind: 3;
+                            clicked => {
+                                root.check-updates();
+                            }
+                        }
+                    }
+                }
+                Card {
+                    eyebrow: "ABOUT";
+                    title: "License and disclaimer";
+                    body: "Backends: HyperShade does not include, host, modify or distribute any backend. Backends are third-party programs. Download them only from their official website or Discord, and follow their own terms and licenses. All rights to a backend belong to its creators.\n\nHyperShade is an independent launcher. It is not affiliated with or endorsed by Roblox Corporation, ReShade or the authors of any backend. Third-party tools can break Roblox's Terms of Use or be flagged by its anti-cheat, so you use them at your own risk.\n\nReShade is made by crosire and is used under its own license (reshade.me). Effect packs belong to their authors. HyperShade is provided as is, without warranty of any kind.";
+                }
+                Rectangle { }
+                }
+            }
+        }
+    }
+
+    // ---- update prompt ----
+    if root.update-prompt: Rectangle {
+        background: #00000080;
+        TouchArea { }
+        Rectangle {
+            width: 400px;
+            height: 236px;
+            border-radius: 28px;
+            background: Theme.dark ? #101733 : #ffffff;
+            border-width: 1px;
+            border-color: Theme.dark ? #ffffff26 : #00000014;
+            VerticalLayout {
+                padding: 30px;
+                spacing: 10px;
+                Text {
+                    text: "UPDATE AVAILABLE";
+                    color: Theme.accent;
+                    font-size: 11px;
+                    font-weight: 700;
+                    letter-spacing: 1.5px;
+                }
+                Text {
+                    text: "HyperShade v" + root.update-version + " is ready";
+                    color: Theme.dark ? #ffffff : #14203a;
+                    font-size: 20px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "You're on v" + root.app-version + ". Restart now to update, or it will install when you close HyperShade.";
+                    color: Theme.dark ? #ffffffa6 : #14203a99;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                Rectangle { }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    PillButton {
+                        text: "Later";
+                        kind: 3;
+                        clicked => {
+                            root.dismiss-update();
+                        }
+                    }
+                    PillButton {
+                        text: "Restart and update";
+                        icon: Icons.download;
+                        kind: 1;
+                        clicked => {
+                            root.install-update();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- toast ----
+    if root.status-text != "": Rectangle {
+        height: 44px;
+        width: toast-text.preferred-width + 44px;
+        x: parent.width - self.width - 40px;
+        y: parent.height - self.height - 30px;
+        border-radius: 22px;
+        background: #0f1524e6;
+        border-width: 1px;
+        border-color: #ffffff30;
+        toast-text := Text {
+            text: root.status-text;
+            color: white;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
