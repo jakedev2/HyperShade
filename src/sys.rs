@@ -353,6 +353,31 @@ pub fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
     }
 }
 
+/// Extracts one file from a zip (or an exe with a zip inside, like ReShade's setup) into `dest`.
+#[cfg(windows)]
+pub fn extract_zip_entry(zip: &Path, entry: &str, dest: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("tar.exe")
+        .arg("-xf")
+        .arg(zip)
+        .arg("-C")
+        .arg(dest)
+        .arg(entry)
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+#[cfg(not(windows))]
+pub fn extract_zip_entry(_zip: &Path, _entry: &str, _dest: &Path) -> Result<(), String> {
+    Err("extracting archives is only available on Windows".into())
+}
+
 #[cfg(not(windows))]
 pub fn extract_zip(_zip: &Path, _dest: &Path) -> Result<(), String> {
     Err("extracting archives is only available on Windows".into())

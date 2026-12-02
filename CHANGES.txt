@@ -1,3 +1,7 @@
+HYPERSHADE 1.0.2
+================
+- ReShade updates itself from reshade.me: the official setup is downloaded, checked against ReShade's
+  signing certificate, and its ReShade64.dll is installed as dxgi.dll in every backend that uses ReShade.
 HYPERSHADE 1.0.1
 ================
 - LunarShade installs and updates by itself from its official GitHub releases (shown as "LunarShade v1.1").

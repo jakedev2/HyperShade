@@ -4,6 +4,7 @@ mod backend_updates;
 mod backends;
 mod gfx;
 mod reshade_bundle;
+mod reshade_update;
 mod settings;
 mod sys;
 mod theme;
@@ -22,8 +23,6 @@ use std::time::Duration;
 slint::include_modules!();
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const RESHADE_VERSION: &str = "6.8.0";
-const RESHADE_URL: &str = "https://reshade.me/downloads/ReShade_Setup_6.8.0.exe";
 /// Opens the installed Roblox app through its registered protocol handler (same thing the website uses).
 const ROBLOX_APP_URI: &str = "roblox-player:1+launchmode:app";
 const ROBLOX_WEB: &str = "https://www.roblox.com/home";
@@ -91,7 +90,17 @@ fn check_for_updates(weak: slint::Weak<MainWindow>, manual: bool) {
 fn update_backends(weak: slint::Weak<MainWindow>, shared: Shared) {
     std::thread::spawn(move || {
         let installed = backend_updates::sync_all();
+        // ReShade: fetch a newer version from reshade.me, then put it into every backend that uses it
+        let new_reshade = reshade_update::check().unwrap_or_else(|e| {
+            sys::log(&format!("ReShade update check failed: {e}"));
+            None
+        });
+        let reshade_folders = reshade_update::apply_to_backends();
         let _ = weak.upgrade_in_event_loop(move |ui| {
+            ui.set_reshade_version(reshade_update::current_version().into());
+            if new_reshade.is_some() || reshade_folders > 0 {
+                toast(&ui, &format!("ReShade updated to {}", reshade_update::current_version()));
+            }
             let current = shared.lock().unwrap().backend.clone();
             for name in &installed {
                 let family = name.split(" v").next().unwrap_or(name).to_lowercase();
@@ -287,7 +296,7 @@ fn refresh(ui: &MainWindow, s: &Settings) {
         .into(),
     );
     ui.set_reshade_ok(reshade_ok);
-    ui.set_reshade_version(RESHADE_VERSION.into());
+    ui.set_reshade_version(reshade_update::current_version().into());
     ui.set_reshade_detail(
         if reshade_ok {
             "Installed  ·  ReShade is in the shader tool folder".to_string()
@@ -466,16 +475,17 @@ fn download_reshade(ui: &MainWindow, shared: &Shared, then_run_setup: bool) {
         return;
     }
     ui.set_busy(true);
-    ui.set_install_status(format!("Downloading official ReShade {RESHADE_VERSION} from reshade.me…").into());
+    let version = reshade_update::current_version();
+    ui.set_install_status(format!("Downloading official ReShade {version} from reshade.me…").into());
     sys::log("Downloading ReShade setup");
 
     let dest_dir = settings::data_dir().join("Downloads");
-    let dest = dest_dir.join(format!("ReShade_Setup_{RESHADE_VERSION}.exe"));
+    let dest = dest_dir.join(format!("ReShade_Setup_{version}.exe"));
     let weak = ui.as_weak();
     let shared = shared.clone();
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&dest_dir);
-        let result = sys::download(RESHADE_URL, &dest).and_then(|_| {
+        let result = sys::download(&reshade_update::setup_url(&version), &dest).and_then(|_| {
             let len = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
             if len < 250_000 {
                 let _ = std::fs::remove_file(&dest);
@@ -494,7 +504,7 @@ fn download_reshade(ui: &MainWindow, shared: &Shared, then_run_setup: bool) {
                         s.save();
                         refresh(&ui, &s);
                     }
-                    ui.set_install_status(format!("Official ReShade {RESHADE_VERSION} downloaded.").into());
+                    ui.set_install_status(format!("Official ReShade {version} downloaded.").into());
                     toast(&ui, "ReShade setup downloaded");
                     if then_run_setup {
                         run_reshade_setup(&ui, &shared);
@@ -558,6 +568,10 @@ fn install_reshade_files(dir: &Path) -> Result<(), String> {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         std::fs::write(&dst, bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
+    }
+    // A newer ReShade downloaded from reshade.me replaces the bundled DLL.
+    if let Some(newer) = reshade_update::latest_dll() {
+        std::fs::copy(&newer, dir.join("dxgi.dll")).map_err(|e| format!("dxgi.dll: {e}"))?;
     }
     sys::log("ReShade installed into the shader tool folder");
     Ok(())
