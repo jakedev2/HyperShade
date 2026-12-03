@@ -107,7 +107,7 @@ See `DISCLAIMER.txt` (also shown at the bottom of Settings and in the installer)
 
 ## Updates and releases
 
-HyperShade checks the [GitHub releases](https://github.com/jakedev2/HyperShade/releases) a few seconds after it starts, then every 6 hours. A newer installer downloads in the background. When it's ready, the app asks you to restart and update. If you choose Later, it installs quietly when you close HyperShade.
+HyperShade checks the [GitHub releases](https://github.com/jakedev2/HyperShade/releases) when it starts, then every 30 minutes. A newer installer downloads in the background. When it's ready, the app asks you to restart and update. If you choose Later, it installs quietly when you close HyperShade.
 
 ReShade updates the same way. HyperShade reads the newest version from [reshade.me](https://reshade.me), downloads the official setup, and checks that it is unmodified and signed with ReShade's own certificate. It takes `ReShade64.dll` out of the setup, renames it to `dxgi.dll`, and copies it into every backend folder that has ReShade installed. If ReShade is switched off in HyperShade, the file stays named `dxgi.dll.off` and is updated too. A DLL that is in use gets replaced at the next check.
 

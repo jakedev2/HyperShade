@@ -88,14 +88,23 @@ fn check_for_updates(weak: slint::Weak<MainWindow>, manual: bool) {
 /// Installs the latest versions of managed backends (LunarShade) in the background.
 /// If a LunarShade version was selected (or nothing was), the new version is selected.
 fn update_backends(weak: slint::Weak<MainWindow>, shared: Shared) {
+    static BUSY: AtomicU32 = AtomicU32::new(0);
+    if BUSY.swap(1, Ordering::SeqCst) == 1 {
+        return;
+    }
     std::thread::spawn(move || {
-        let installed = backend_updates::sync_all();
+        let notify = weak.clone();
+        let installed = backend_updates::sync_all(&move |name: &str| {
+            let msg = format!("Downloading {name}…");
+            let _ = notify.upgrade_in_event_loop(move |ui| toast(&ui, &msg));
+        });
         // ReShade: fetch a newer version from reshade.me, then put it into every backend that uses it
         let new_reshade = reshade_update::check().unwrap_or_else(|e| {
             sys::log(&format!("ReShade update check failed: {e}"));
             None
         });
         let reshade_folders = reshade_update::apply_to_backends();
+        BUSY.store(0, Ordering::SeqCst);
         let _ = weak.upgrade_in_event_loop(move |ui| {
             ui.set_reshade_version(reshade_update::current_version().into());
             if new_reshade.is_some() || reshade_folders > 0 {
@@ -951,7 +960,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let w = ui.as_weak();
         let sh = shared.clone();
-        slint::Timer::single_shot(Duration::from_secs(3), move || {
+        slint::Timer::single_shot(Duration::from_secs(1), move || {
             check_for_updates(w.clone(), false);
             update_backends(w, sh);
         });
@@ -978,7 +987,8 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let w = ui.as_weak();
         let sh = shared.clone();
-        update_timer.start(TimerMode::Repeated, Duration::from_secs(6 * 3600), move || {
+        // every 30 minutes
+        update_timer.start(TimerMode::Repeated, Duration::from_secs(30 * 60), move || {
             if PENDING_UPDATE.lock().unwrap().is_none() {
                 check_for_updates(w.clone(), false);
             }

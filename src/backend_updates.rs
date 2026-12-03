@@ -33,44 +33,74 @@ fn version_from_tag(tag: &str) -> Option<String> {
     (!v.is_empty()).then_some(v)
 }
 
+/// Renames, retrying for a few seconds: antivirus often holds a freshly downloaded exe open.
+fn rename_retry(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let mut last = Ok(());
+    for _ in 0..20 {
+        last = std::fs::rename(from, to);
+        if last.is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    last
+}
+
 /// Installs the latest release of `src` if it is not there yet.
 /// Returns the backend's dropdown name when a new version was installed.
-pub fn sync(src: &Source) -> Result<Option<String>, String> {
+/// `on_download` is called with the backend name when a download starts.
+pub fn sync(src: &Source, on_download: &dyn Fn(&str)) -> Result<Option<String>, String> {
     let body = sys::http_get_text(&format!("https://api.github.com/repos/{}/releases/latest", src.repo))?;
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let tag = v["tag_name"].as_str().unwrap_or_default();
     let version = version_from_tag(tag)
         .or_else(|| version_from_tag(v["name"].as_str().unwrap_or_default()))
         .ok_or_else(|| format!("{}: latest release has no version number", src.name))?;
-    let url = v["assets"]
+    let asset = v["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"].as_str().unwrap_or_default().eq_ignore_ascii_case(src.exe)))
-        .and_then(|x| x["browser_download_url"].as_str())
-        .ok_or_else(|| format!("{}: latest release has no {}", src.name, src.exe))?
-        .to_string();
+        .ok_or_else(|| format!("{}: latest release has no {}", src.name, src.exe))?;
+    let url = asset["browser_download_url"].as_str().unwrap_or_default().to_string();
+    let size = asset["size"].as_u64().unwrap_or(0);
 
     let name = format!("{} v{}", src.name, version);
     let root = backends_dir();
     let dir = root.join(&name);
-    let exe = dir.join(src.exe);
-    if exe.is_file() {
+    if dir.join(src.exe).is_file() {
         remove_old(src, &name);
         return Ok(None);
     }
 
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let part = dir.join(format!("{}.part", src.exe));
-    let _ = std::fs::remove_file(&part);
-    if let Err(e) = sys::download(&url, &part) {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err(format!("{}: download failed: {e}", src.name));
+    // Build the new folder outside Backends and move it in only when it is complete,
+    // so closing HyperShade mid-download never leaves a broken backend behind.
+    let staging = data_dir().join("Updates").join(format!("backend-{name}"));
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let staged_exe = staging.join(src.exe);
+    let complete = |p: &std::path::Path| p.metadata().map(|m| m.len() > 0 && (size == 0 || m.len() == size)).unwrap_or(false);
+    if !complete(&staged_exe) {
+        on_download(&name);
+        sys::log(&format!("Downloading {name} from github.com/{}", src.repo));
+        let part = staging.join(format!("{}.part", src.exe));
+        let _ = std::fs::remove_file(&part);
+        sys::download(&url, &part).map_err(|e| format!("{}: download failed: {e}", src.name))?;
+        if !complete(&part) {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("{}: download was incomplete", src.name));
+        }
+        rename_retry(&part, &staged_exe).map_err(|e| format!("{}: {e}", src.name))?;
     }
-    std::fs::rename(&part, &exe).map_err(|e| e.to_string())?;
-    let _ = std::fs::write(dir.join(MARKER), src.repo);
+    let _ = std::fs::write(staging.join(MARKER), src.repo);
     // Bring over ReShade, its settings and effects from the version being replaced.
     for old in old_versions(src, &name) {
-        copy_missing(&old, &dir, src.exe);
+        move_missing(&old, &staging, src.exe);
     }
+
+    // A leftover folder from an interrupted install of this version has no program: replace it.
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    rename_retry(&staging, &dir).map_err(|e| format!("{}: couldn't move it into place: {e}", src.name))?;
     sys::log(&format!("Installed backend {name} from github.com/{}", src.repo));
     remove_old(src, &name);
     Ok(Some(name))
@@ -108,8 +138,10 @@ fn remove_old(src: &Source, keep: &str) {
     }
 }
 
-/// Copies everything from `from` into `to` that `to` does not have yet, except the backend exe.
-fn copy_missing(from: &std::path::Path, to: &std::path::Path, exe: &str) {
+/// Moves everything from `from` into `to` that `to` does not have yet, except the backend exe.
+/// The old folder is deleted afterwards, so moving is fine, and it is instant even for a large
+/// effects library. Anything that can't be moved (in use) is copied instead.
+fn move_missing(from: &std::path::Path, to: &std::path::Path, exe: &str) {
     let Ok(rd) = std::fs::read_dir(from) else { return };
     for e in rd.flatten() {
         let name = e.file_name();
@@ -118,9 +150,12 @@ fn copy_missing(from: &std::path::Path, to: &std::path::Path, exe: &str) {
             continue;
         }
         let (src, dst) = (e.path(), to.join(&name));
+        if !dst.exists() && std::fs::rename(&src, &dst).is_ok() {
+            continue;
+        }
         if src.is_dir() {
             let _ = std::fs::create_dir_all(&dst);
-            copy_missing(&src, &dst, "");
+            move_missing(&src, &dst, "");
         } else if !dst.exists() {
             let _ = std::fs::copy(&src, &dst);
         }
@@ -245,7 +280,7 @@ pub fn install_mv_zip(zip: &std::path::Path, only_newer: bool) -> Result<MvResul
         let _ = std::fs::create_dir_all(trash.parent().unwrap());
         let _ = std::fs::remove_dir_all(&trash);
         std::fs::rename(&dest, &trash).map_err(|_| format!("{name} is in use - close it and try again"))?;
-        copy_missing(&trash, &content, "");
+        move_missing(&trash, &content, "");
         let _ = std::fs::remove_dir_all(&trash);
     }
     std::fs::rename(&content, &dest).map_err(|e| e.to_string())?;
@@ -265,7 +300,7 @@ pub fn install_mv_zip(zip: &std::path::Path, only_newer: bool) -> Result<MvResul
                     .collect()
             })
             .unwrap_or_default();
-        copy_missing_except(&p, &dest, &exe_names);
+        move_missing_except(&p, &dest, &exe_names);
         let trash = data_dir().join("Updates").join("old-backends").join(p.file_name().unwrap_or_default());
         let _ = std::fs::create_dir_all(trash.parent().unwrap());
         let _ = std::fs::remove_dir_all(&trash);
@@ -277,8 +312,8 @@ pub fn install_mv_zip(zip: &std::path::Path, only_newer: bool) -> Result<MvResul
     Ok(MvResult::Installed(name))
 }
 
-/// Like `copy_missing`, but skips the old version's programs (the new zip has its own).
-fn copy_missing_except(from: &std::path::Path, to: &std::path::Path, skip: &[String]) {
+/// Like `move_missing`, but skips the old version's programs (the new zip has its own).
+fn move_missing_except(from: &std::path::Path, to: &std::path::Path, skip: &[String]) {
     let Ok(rd) = std::fs::read_dir(from) else { return };
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
@@ -286,9 +321,12 @@ fn copy_missing_except(from: &std::path::Path, to: &std::path::Path, skip: &[Str
             continue;
         }
         let (src, dst) = (e.path(), to.join(&n));
+        if !dst.exists() && std::fs::rename(&src, &dst).is_ok() {
+            continue;
+        }
         if src.is_dir() {
             let _ = std::fs::create_dir_all(&dst);
-            copy_missing(&src, &dst, "");
+            move_missing(&src, &dst, "");
         } else if !dst.exists() {
             let _ = std::fs::copy(&src, &dst);
         }
@@ -340,10 +378,10 @@ pub fn mv_zip_in_downloads() -> Option<PathBuf> {
 }
 
 /// Syncs every managed backend. Returns the names newly installed.
-pub fn sync_all() -> Vec<String> {
+pub fn sync_all(on_download: &dyn Fn(&str)) -> Vec<String> {
     let mut out = Vec::new();
     for s in SOURCES {
-        match sync(s) {
+        match sync(s, on_download) {
             Ok(Some(n)) => out.push(n),
             Ok(None) => {}
             Err(e) => sys::log(&format!("Backend update check failed: {e}")),

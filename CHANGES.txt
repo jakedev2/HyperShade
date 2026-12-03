@@ -1,3 +1,10 @@
+HYPERSHADE 1.0.3
+================
+- Fixed: a LunarShade update could be left half-installed if HyperShade was closed during the download.
+  New versions are now put together in a staging folder and only appear once complete; an interrupted
+  update finishes on the next launch.
+- ReShade files and effects are moved to the new backend version instead of copied (instant).
+- Updates are checked right after start and every 30 minutes; a message shows while a backend downloads.
 HYPERSHADE 1.0.2
 ================
 - ReShade updates itself from reshade.me: the official setup is downloaded, checked against ReShade's
