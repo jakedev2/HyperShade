@@ -1,18 +1,27 @@
-//! Keeps ReShade up to date from reshade.me.
+//! Keeps ReShade up to date from reshade.me, using the build with full add-on support.
 //! The newest version is read from the download link on reshade.me, its official setup is
 //! downloaded, its signature checked, and `ReShade64.dll` is taken out of it (the setup holds a
-//! zip). That DLL is cached in `%LOCALAPPDATA%\HyperShade\ReShade\<version>\dxgi.dll` and copied
+//! zip). That DLL is cached in `%LOCALAPPDATA%\HyperShade\ReShade\addon\<version>\dxgi.dll` and copied
 //! over the `dxgi.dll` of every backend folder that has ReShade installed.
 use crate::settings::data_dir;
 use crate::sys;
 use std::path::{Path, PathBuf};
 
-/// The ReShade version bundled into HyperShade.exe.
+/// The ReShade version bundled into HyperShade.exe (the add-on build).
 pub const BUNDLED: &str = "6.8.0";
 const HOME: &str = "https://reshade.me/";
 
-fn cache_root() -> PathBuf {
+/// Standard (non add-on) ReShade builds that earlier HyperShade versions installed: they are
+/// recognised as HyperShade's own and upgraded to the add-on build.
+const LEGACY_KNOWN: &[&str] = &["e6ffacfa4bcb7257-5255448"]; // ReShade 6.8.0 standard
+
+fn reshade_root() -> PathBuf {
     data_dir().join("ReShade")
+}
+
+/// Downloaded add-on builds.
+fn cache_root() -> PathBuf {
+    reshade_root().join("addon")
 }
 
 /// Newest ReShade HyperShade has (downloaded or bundled).
@@ -40,10 +49,11 @@ pub fn latest_dll() -> Option<PathBuf> {
 }
 
 pub fn setup_url(version: &str) -> String {
-    format!("{HOME}downloads/ReShade_Setup_{version}.exe")
+    format!("{HOME}downloads/ReShade_Setup_{version}_Addon.exe")
 }
 
-/// Latest version from the "ReShade_Setup_X.Y.Z.exe" link on reshade.me (not the Addon build).
+/// Latest version from the "ReShade_Setup_X.Y.Z.exe" link on reshade.me (the add-on build has the
+/// same number; it is downloaded from the matching "_Addon" link).
 fn latest_online() -> Result<String, String> {
     let html = sys::http_get_text(HOME)?;
     let mut best: Option<String> = None;
@@ -95,7 +105,7 @@ pub fn check() -> Result<Option<String>, String> {
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let result = (|| {
-        let setup = work.join(format!("ReShade_Setup_{online}.exe"));
+        let setup = work.join(format!("ReShade_Setup_{online}_Addon.exe"));
         sys::download(&setup_url(&online), &setup)?;
         if !signed_by_reshade(&setup) {
             return Err("the downloaded ReShade setup isn't signed by ReShade, so it was discarded".to_string());
@@ -108,12 +118,15 @@ pub fn check() -> Result<Option<String>, String> {
         let dest = cache_root().join(&online);
         std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
         std::fs::copy(&dll, dest.join("dxgi.dll")).map_err(|e| e.to_string())?;
+        if let Ok(bytes) = std::fs::read(&dll) {
+            remember_known(&bytes);
+        }
         std::fs::write(cache_root().join("version.txt"), &online).map_err(|e| e.to_string())?;
         Ok(())
     })();
     let _ = std::fs::remove_dir_all(&work);
     result?;
-    sys::log(&format!("ReShade {online} downloaded from reshade.me"));
+    sys::log(&format!("ReShade {online} (add-on build) downloaded from reshade.me"));
     // keep only the newest cached version
     if let Ok(rd) = std::fs::read_dir(cache_root()) {
         for e in rd.flatten() {
@@ -125,12 +138,53 @@ pub fn check() -> Result<Option<String>, String> {
     Ok(Some(online))
 }
 
+/// FNV-1a fingerprint of a DLL, used to recognise ReShade builds HyperShade installed.
+fn fingerprint(bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}-{}", bytes.len())
+}
+
+fn known_file() -> PathBuf {
+    reshade_root().join("known.txt")
+}
+
+fn remember_known(bytes: &[u8]) {
+    let fp = fingerprint(bytes);
+    let mut text = std::fs::read_to_string(known_file()).unwrap_or_default();
+    if !text.lines().any(|l| l.trim() == fp) {
+        text.push_str(&fp);
+        text.push('\n');
+        let _ = std::fs::create_dir_all(reshade_root());
+        let _ = std::fs::write(known_file(), text);
+    }
+}
+
+/// True if this DLL is a ReShade build HyperShade itself installed (bundled or downloaded).
+/// Anything else, like a backend's own modified ReShade, is left alone.
+pub fn is_known_reshade(bytes: &[u8]) -> bool {
+    let fp = fingerprint(bytes);
+    let bundled = crate::reshade_bundle::FILES.iter().find(|(n, _)| *n == "dxgi.dll").map(|(_, b)| fingerprint(b));
+    bundled.as_deref() == Some(fp.as_str())
+        || LEGACY_KNOWN.contains(&fp.as_str())
+        || std::fs::read_to_string(known_file()).map(|t| t.lines().any(|l| l.trim() == fp)).unwrap_or(false)
+}
+
 /// Copies the newest ReShade DLL into every backend folder that has ReShade installed
 /// (a `dxgi.dll` or switched-off `dxgi.dll.off` next to a `ReShade.ini`).
 /// Returns how many folders were updated; folders in use are tried again next time.
 pub fn apply_to_backends() -> usize {
-    let Some(new_dll) = latest_dll() else { return 0 };
-    let Ok(new_bytes) = std::fs::read(&new_dll) else { return 0 };
+    // the newest add-on build: downloaded if newer, otherwise the one bundled in HyperShade
+    let new_bytes: Vec<u8> = match latest_dll().and_then(|p| std::fs::read(p).ok()) {
+        Some(b) => b,
+        None => match crate::reshade_bundle::FILES.iter().find(|(n, _)| *n == "dxgi.dll") {
+            Some((_, b)) => b.to_vec(),
+            None => return 0,
+        },
+    };
     let mut updated = 0;
     for root in crate::backends::roots() {
         let Ok(rd) = std::fs::read_dir(&root) else { continue };
@@ -144,8 +198,9 @@ pub fn apply_to_backends() -> usize {
                 if !target.is_file() {
                     continue;
                 }
-                if std::fs::read(&target).map(|b| b == new_bytes).unwrap_or(true) {
-                    continue; // already current
+                let Ok(old_bytes) = std::fs::read(&target) else { continue };
+                if old_bytes == new_bytes || !is_known_reshade(&old_bytes) {
+                    continue; // already current, or not a ReShade HyperShade installed
                 }
                 // write next to it, then swap: a DLL in use can't be replaced
                 let tmp = dir.join(format!("{name}.new"));

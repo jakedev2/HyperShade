@@ -303,7 +303,7 @@ pub fn http_get_text(url: &str) -> Result<String, String> {
     }
 }
 
-pub use imp::{download, is_roblox_window_open, local_time, pick_file, pick_zip_in, shell_open, working_set_bytes};
+pub use imp::{download, is_process_running, is_roblox_window_open, local_time, pick_file, pick_zip_in, shell_open, working_set_bytes};
 
 pub fn log(msg: &str) {
     use std::io::Write;

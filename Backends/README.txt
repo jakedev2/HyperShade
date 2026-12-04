@@ -25,10 +25,19 @@ Add a file called backend.json to the folder. Every field is optional:
   "args": "--fast --profile \"a b\"",   // command line arguments
   "working_dir": "bin",            // working folder (default: the program's folder)
   "delay_secs": 5,                 // seconds to wait after Roblox is detected (default: 2)
-  "wait_for_roblox": true          // wait until Roblox is running first (default: true)
+  "wait_for_roblox": true,         // wait until Roblox is running first (default: true)
+  "start_after": [                 // after the backend starts, wait, then always start these
+    { "exe": "overlay.exe", "after_secs": 10 }   // (default wait: 10 seconds)
+  ],
+  "ensure_running": [              // same, but only starts it if it isn't running yet
+    { "exe": "helper.exe", "after_secs": 10 }
+  ]
 }
 
 (JSON does not allow comments - remove the // notes in your real file.)
+The file must be called exactly backend.json. Windows hides file extensions by default,
+so a file you rename to "backend.json" can really be "backend.json.json"; HyperShade
+accepts that too.
 
 A folder with no usable program, or a program that is HyperShade itself, is skipped.
 ReShade and its effects are installed next to the selected backend's program.

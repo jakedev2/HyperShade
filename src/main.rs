@@ -449,8 +449,33 @@ fn launch_roblox(ui: &MainWindow, shared: &Shared) {
 
 fn start_backend(ui: &MainWindow, b: &backends::Backend) {
     match sys::shell_open(&b.exe.to_string_lossy(), b.args.as_deref(), Some(&b.work_dir)) {
-        Ok(()) => toast(ui, &format!("Roblox + {} launched", b.name)),
+        Ok(()) => {
+            toast(ui, &format!("Roblox + {} launched", b.name));
+            ensure_running(ui, b);
+        }
         Err(e) => toast(ui, &format!("Could not start {}: {e}", b.name)),
+    }
+}
+
+/// For each `start_after` / `ensure_running` program of the backend: wait, then start it
+/// (`ensure_running` only if it isn't running yet).
+fn ensure_running(ui: &MainWindow, b: &backends::Backend) {
+    for item in b.ensure_running.clone() {
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(item.after_secs));
+            let name = item.exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if name.is_empty() || (!item.always && sys::is_process_running(&name)) {
+                return;
+            }
+            let dir = item.exe.parent().map(|p| p.to_path_buf());
+            let result = sys::shell_open(&item.exe.to_string_lossy(), None, dir.as_deref());
+            let _ = weak.upgrade_in_event_loop(move |ui| match result {
+                Ok(()) if item.always => toast(&ui, &format!("Started {name}")),
+                Ok(()) => toast(&ui, &format!("{name} hadn't opened, so HyperShade started it")),
+                Err(e) => toast(&ui, &format!("Could not start {name}: {e}")),
+            });
+        });
     }
 }
 
@@ -571,15 +596,23 @@ fn run_reshade_setup(ui: &MainWindow, shared: &Shared) {
 
 /// Copies ReShade's DLL, config and core effects into the target folder.
 fn install_reshade_files(dir: &Path) -> Result<(), String> {
+    // Some backends ship their own modified ReShade (e.g. PrismShade). Never replace that DLL or
+    // its settings: only add the files it is missing.
+    let own_reshade = has_own_reshade(dir);
     for (rel, bytes) in reshade_bundle::FILES {
         let dst = dir.join(rel);
+        if own_reshade && (dst.exists() || *rel == "dxgi.dll") {
+            continue;
+        }
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         std::fs::write(&dst, bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
     }
     // A newer ReShade downloaded from reshade.me replaces the bundled DLL.
-    if let Some(newer) = reshade_update::latest_dll() {
+    if own_reshade {
+        sys::log("This backend has its own ReShade, so its dxgi.dll was kept");
+    } else if let Some(newer) = reshade_update::latest_dll() {
         std::fs::copy(&newer, dir.join("dxgi.dll")).map_err(|e| format!("dxgi.dll: {e}"))?;
     }
     sys::log("ReShade installed into the shader tool folder");
@@ -1566,7 +1599,16 @@ fn menu_style_entries(dark: bool, accent: usize) -> Vec<(String, String)> {
 }
 
 /// Edits only the [STYLE] section of ReShade.ini. Other settings and presets are left alone.
+/// True when the folder's dxgi.dll is the backend's own ReShade (e.g. PrismShade's loader),
+/// not one HyperShade installed. Its menu and settings are then left alone.
+fn has_own_reshade(dir: &Path) -> bool {
+    std::fs::read(dir.join("dxgi.dll")).map(|b| !reshade_update::is_known_reshade(&b)).unwrap_or(false)
+}
+
 fn apply_menu_style(dir: &Path, dark: bool, accent: usize) -> Result<(), String> {
+    if has_own_reshade(dir) {
+        return Ok(());
+    }
     let path = dir.join("ReShade.ini");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read ReShade.ini: {e}"))?;
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -1648,6 +1690,9 @@ fn ini_set(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
 /// `show_fps` is on (ShowFPS=1 = always visible, even with the menu closed).
 /// Edits only these keys in ReShade.ini; everything else stays as it was.
 fn apply_performance(dir: &Path, lean: bool, show_fps: bool) -> Result<(), String> {
+    if has_own_reshade(dir) {
+        return Ok(());
+    }
     let path = dir.join("ReShade.ini");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read ReShade.ini: {e}"))?;
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };

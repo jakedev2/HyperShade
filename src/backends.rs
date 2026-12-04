@@ -12,6 +12,27 @@ pub struct Backend {
     pub work_dir: PathBuf,
     pub delay_secs: Option<u64>,
     pub wait_for_roblox: bool,
+    /// Programs to start if they aren't running a while after the backend started.
+    pub ensure_running: Vec<EnsureRunning>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EnsureRunning {
+    pub exe: PathBuf,
+    pub after_secs: u64,
+    /// true = start it even if it is already running ("start_after")
+    pub always: bool,
+}
+
+#[derive(Deserialize)]
+struct EnsureRunningConfig {
+    exe: String,
+    #[serde(default = "default_after")]
+    after_secs: u64,
+}
+
+fn default_after() -> u64 {
+    10
 }
 
 /// Optional `backend.json` inside a backend folder. Every field is optional.
@@ -30,6 +51,11 @@ struct BackendConfig {
     delay_secs: Option<u64>,
     /// Wait for Roblox to be running before starting (default: true)
     wait_for_roblox: Option<bool>,
+    /// e.g. [{ "exe": "overlay.exe", "after_secs": 10 }]: after the backend starts, wait, then
+    /// start each program that isn't running yet (some tools fail to open their own helper).
+    ensure_running: Vec<EnsureRunningConfig>,
+    /// e.g. [{ "exe": "overlay.exe", "after_secs": 10 }]: always start these, a while after the backend.
+    start_after: Vec<EnsureRunningConfig>,
 }
 
 /// Folders searched for backends: the app data folder and the folder next to the exe.
@@ -66,7 +92,9 @@ fn auto_exe(dir: &Path, folder: &str) -> Option<PathBuf> {
 
 fn load(dir: &Path) -> Option<Backend> {
     let folder = dir.file_name()?.to_string_lossy().into_owned();
+    // "backend.json.json" happens when Windows hides the extension while renaming: accept it too.
     let cfg: BackendConfig = std::fs::read_to_string(dir.join("backend.json"))
+        .or_else(|_| std::fs::read_to_string(dir.join("backend.json.json")))
         .ok()
         .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
         .unwrap_or_default();
@@ -95,6 +123,16 @@ fn load(dir: &Path) -> Option<Backend> {
         work_dir,
         delay_secs: cfg.delay_secs,
         wait_for_roblox: cfg.wait_for_roblox.unwrap_or(true),
+        ensure_running: cfg
+            .ensure_running
+            .iter()
+            .map(|e| EnsureRunning { exe: resolve(dir, &e.exe), after_secs: e.after_secs, always: false })
+            .chain(
+                cfg.start_after
+                    .iter()
+                    .map(|e| EnsureRunning { exe: resolve(dir, &e.exe), after_secs: e.after_secs, always: true }),
+            )
+            .collect(),
     })
 }
 

@@ -1,3 +1,12 @@
+HYPERSHADE 1.0.4
+================
+- ReShade is now the build with full add-on support (official ReShade 6.8.0 add-on build).
+  Existing ReShade installs are upgraded automatically; updates from reshade.me use the add-on build.
+- Backends that ship their own ReShade (like PrismShade) are left alone: ReShade setup, ReShade
+  updates and HyperShade's menu style and FPS settings no longer touch their files.
+- New backend.json options: "start_after" (always start a program a while after the backend) and
+  "ensure_running" (start it only if it isn't running yet).
+- A backend.json saved as "backend.json.json" (hidden Windows extension) now works too.
 HYPERSHADE 1.0.3
 ================
 - Fixed: a LunarShade update could be left half-installed if HyperShade was closed during the download.
