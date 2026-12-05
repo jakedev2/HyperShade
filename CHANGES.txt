@@ -1,7 +1,8 @@
 HYPERSHADE 1.0.5
 ================
 - Choose the ReShade menu key in Settings > Performance: click the key button and press any key
-  (with Ctrl, Shift or Alt if you like). Home stays the default; Reset puts it back.
+  (with Ctrl, Shift or Alt if you like) for MV and other backends. Home stays the default; Reset puts it back.
+  LunarShade's menu key is always Home and can't be changed.
 - New backend.json options: "manage_reshade": false (HyperShade never touches that backend's ReShade)
   and "run_as_admin": true (start the backend as administrator).
 HYPERSHADE 1.0.4

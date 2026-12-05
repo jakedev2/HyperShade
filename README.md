@@ -91,7 +91,7 @@ The in-game ReShade menu is styled automatically to match HyperShade (rounded co
 - **ReShade enabled** pauses ReShade by renaming `dxgi.dll` to `dxgi.dll.off`, so you can compare FPS with and without it. Restart the game after switching.
 
 - **Always show ReShade FPS counter** (default on) sets `ShowFPS=1` so ReShade's FPS counter stays visible in game with the menu closed. Turn it off here to hide it. It is re-applied on every launch.
-- **ReShade menu key** (default Home): click the key button and press the key that should open the ReShade menu, with Ctrl, Shift or Alt if you want a combo. Esc cancels, Reset goes back to Home. It is saved as `KeyOverlay` in `ReShade.ini` and re-applied on every launch.
+- **ReShade menu key** (default Home): click the key button and press the key that should open the ReShade menu, with Ctrl, Shift or Alt if you want a combo. Esc cancels, Reset goes back to Home. It is saved as `KeyOverlay` in `ReShade.ini` and re-applied on every launch. LunarShade always uses Home, so the key can only be changed for other backends such as MV.
 
 ## Launch order
 

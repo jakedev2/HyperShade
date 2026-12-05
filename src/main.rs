@@ -396,6 +396,7 @@ fn refresh(ui: &MainWindow, s: &Settings) {
     ui.set_lean_reshade(s.lean_reshade);
     ui.set_show_fps(s.show_fps);
     ui.set_menu_key(menu_key_label(current_menu_key(s)).into());
+    ui.set_menu_key_locked(menu_key_locked_for(s));
     ui.set_reshade_enabled(reshade_dir(s).map(|d| d.join("dxgi.dll").is_file()).unwrap_or(false));
     ui.set_auto_launch(s.auto_launch);
 }
@@ -791,6 +792,10 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             let key = [vk, ctrl as u32, shift as u32, alt as u32];
             let mut s = sh.lock().unwrap();
+            if menu_key_locked_for(&s) {
+                toast(&ui, "LunarShade's menu key is always Home");
+                return;
+            }
             s.menu_key = Some(key);
             s.save();
             enforce_menu_style(&s);
@@ -803,6 +808,9 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_reset_menu_key(move || {
             let Some(ui) = w.upgrade() else { return };
             let mut s = sh.lock().unwrap();
+            if menu_key_locked_for(&s) {
+                return;
+            }
             s.menu_key = Some(DEFAULT_MENU_KEY);
             s.save();
             enforce_menu_style(&s);
@@ -1692,8 +1700,26 @@ fn enforce_menu_style(s: &Settings) {
 
 const DEFAULT_MENU_KEY: [u32; 4] = [0x24, 0, 0, 0]; // Home, ReShade's default
 
-/// The menu key in effect: HyperShade's setting, else what ReShade.ini says, else Home.
+/// LunarShade's menu always opens with Home, so its key can't be changed. Other backends (MV, ...)
+/// use the key picked in Settings.
+fn menu_key_locked(dir: &Path) -> bool {
+    let named_lunar = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase().starts_with("lunarshade"))
+        .unwrap_or(false);
+    named_lunar || dir.join("LunarShade.exe").is_file()
+}
+
+fn menu_key_locked_for(s: &Settings) -> bool {
+    reshade_dir(s).map(|d| menu_key_locked(&d)).unwrap_or(false)
+}
+
+/// The menu key in effect: Home for LunarShade, else HyperShade's setting, else what
+/// ReShade.ini says, else Home.
 fn current_menu_key(s: &Settings) -> [u32; 4] {
+    if menu_key_locked_for(s) {
+        return DEFAULT_MENU_KEY;
+    }
     if let Some(k) = s.menu_key {
         return k;
     }
@@ -1881,6 +1907,7 @@ fn apply_performance(dir: &Path, lean: bool, show_fps: bool, menu_key: Option<[u
     let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     ini_set(&mut lines, "GENERAL", "SkipLoadingDisabledEffects", if lean { "1" } else { "0" });
     ini_set(&mut lines, "OVERLAY", "ShowFPS", if show_fps { "1" } else { "0" });
+    let menu_key = if menu_key_locked(dir) { Some(DEFAULT_MENU_KEY) } else { menu_key };
     if let Some([vk, ctrl, shift, alt]) = menu_key {
         ini_set(&mut lines, "INPUT", "KeyOverlay", &format!("{vk},{ctrl},{shift},{alt}"));
     }

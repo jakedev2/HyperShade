@@ -585,6 +585,7 @@ export component MainWindow inherits Window {
     // ReShade menu key: name shown on the button; the key press is sent to Rust to save.
     in property <string> menu-key: "Home";
     in-out property <bool> menu-key-listening: false;
+    in property <bool> menu-key-locked: false; // LunarShade: always Home
     callback set-menu-key(string, bool, bool, bool);
     callback reset-menu-key();
     callback set-reshade-enabled(bool);
@@ -1658,9 +1659,17 @@ export component MainWindow inherits Window {
                                 accept
                             }
                         }
+                        if root.menu-key-locked: Text {
+                            text: "LunarShade always uses Home";
+                            color: Theme.text;
+                            opacity: 0.6;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
                         PillButton {
                             text: root.menu-key-listening ? "Press a key… (Esc cancels)" : root.menu-key;
                             kind: root.menu-key-listening ? 0 : 3;
+                            enabled: !root.menu-key-locked;
                             clicked => {
                                 root.menu-key-listening = !root.menu-key-listening;
                                 if (root.menu-key-listening) {
@@ -1668,7 +1677,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        PillButton {
+                        if !root.menu-key-locked: PillButton {
                             text: "Reset";
                             kind: 3;
                             clicked => {
