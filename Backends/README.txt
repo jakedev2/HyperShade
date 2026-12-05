@@ -31,7 +31,10 @@ Add a file called backend.json to the folder. Every field is optional:
   ],
   "ensure_running": [              // same, but only starts it if it isn't running yet
     { "exe": "helper.exe", "after_secs": 10 }
-  ]
+  ],
+  "manage_reshade": false,         // the backend sets up ReShade itself: HyperShade never
+                                   // installs, updates or restyles ReShade for it (default: true)
+  "run_as_admin": true             // start it as administrator; Windows asks each time (default: false)
 }
 
 (JSON does not allow comments - remove the // notes in your real file.)

@@ -190,7 +190,7 @@ pub fn apply_to_backends() -> usize {
         let Ok(rd) = std::fs::read_dir(&root) else { continue };
         for e in rd.flatten() {
             let dir = e.path();
-            if !dir.join("ReShade.ini").is_file() {
+            if !dir.join("ReShade.ini").is_file() || crate::backends::reshade_unmanaged(&dir) {
                 continue;
             }
             for name in ["dxgi.dll", "dxgi.dll.off"] {

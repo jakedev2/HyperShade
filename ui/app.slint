@@ -582,6 +582,11 @@ export component MainWindow inherits Window {
     callback set-lean(bool);
     callback set-show-fps(bool);
     in-out property <bool> show-fps: true;
+    // ReShade menu key: name shown on the button; the key press is sent to Rust to save.
+    in property <string> menu-key: "Home";
+    in-out property <bool> menu-key-listening: false;
+    callback set-menu-key(string, bool, bool, bool);
+    callback reset-menu-key();
     callback set-reshade-enabled(bool);
     callback disable-all-effects();
     in-out property <bool> lean-reshade: true;
@@ -1619,6 +1624,58 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                         Rectangle { }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        height: 40px;
+                        Text {
+                            text: "ReShade menu key";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
+                        key-catcher := FocusScope {
+                            width: 0px;
+                            enabled: root.menu-key-listening;
+                            key-pressed(event) => {
+                                if (!root.menu-key-listening) {
+                                    return reject;
+                                }
+                                if (event.text == Key.Escape) {
+                                    root.menu-key-listening = false;
+                                    return accept;
+                                }
+                                // Wait for a real key: modifiers alone only form a combo.
+                                if (event.text == Key.Shift || event.text == Key.Control || event.text == Key.Alt
+                                    || event.text == Key.ShiftR || event.text == Key.ControlR || event.text == Key.AltGr
+                                    || event.text == Key.Meta || event.text == Key.MetaR) {
+                                    return accept;
+                                }
+                                root.set-menu-key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+                                root.menu-key-listening = false;
+                                accept
+                            }
+                        }
+                        PillButton {
+                            text: root.menu-key-listening ? "Press a key… (Esc cancels)" : root.menu-key;
+                            kind: root.menu-key-listening ? 0 : 3;
+                            clicked => {
+                                root.menu-key-listening = !root.menu-key-listening;
+                                if (root.menu-key-listening) {
+                                    key-catcher.focus();
+                                }
+                            }
+                        }
+                        PillButton {
+                            text: "Reset";
+                            kind: 3;
+                            clicked => {
+                                root.menu-key-listening = false;
+                                root.reset-menu-key();
+                            }
+                        }
                     }
                     HorizontalLayout {
                         spacing: 14px;

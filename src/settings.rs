@@ -29,6 +29,9 @@ pub struct Settings {
     pub show_fps: bool,
     #[serde(rename = "Backend")]
     pub backend: Option<String>,
+    /// ReShade menu key as [virtual-key, ctrl, shift, alt]. None = leave ReShade's own setting alone.
+    #[serde(rename = "ReShadeMenuKey")]
+    pub menu_key: Option<[u32; 4]>,
 }
 
 impl Default for Settings {
@@ -46,6 +49,7 @@ impl Default for Settings {
             lean_reshade: true,
             show_fps: true,
             backend: None,
+            menu_key: None,
         }
     }
 }

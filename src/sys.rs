@@ -31,8 +31,13 @@ mod imp {
     /// ShellExecute "open": works for URLs, protocol links (roblox-player:) and .exe files,
     /// and shows the normal UAC prompt if the target asks for administrator rights.
     pub fn shell_open(target: &str, params: Option<&str>, dir: Option<&Path>) -> Result<(), String> {
+        shell_open_as(target, params, dir, false)
+    }
+
+    /// Like `shell_open`; with `admin`, Windows asks (UAC) to run it as administrator.
+    pub fn shell_open_as(target: &str, params: Option<&str>, dir: Option<&Path>, admin: bool) -> Result<(), String> {
         let file = wide(std::ffi::OsStr::new(target));
-        let verb = wide(std::ffi::OsStr::new("open"));
+        let verb = wide(std::ffi::OsStr::new(if admin { "runas" } else { "open" }));
         let dirw = dir.map(|d| wide(d.as_os_str()));
         let paramw = params.map(|p| wide(std::ffi::OsStr::new(p)));
         let ret = unsafe {
@@ -219,6 +224,10 @@ mod imp {
         Err("shell launch is only available on Windows".into())
     }
 
+    pub fn shell_open_as(_target: &str, _params: Option<&str>, _dir: Option<&Path>, _admin: bool) -> Result<(), String> {
+        Err("shell launch is only available on Windows".into())
+    }
+
     pub fn pick_file(_title: &str, _filter_name: &str) -> Option<std::path::PathBuf> {
         None
     }
@@ -303,7 +312,7 @@ pub fn http_get_text(url: &str) -> Result<String, String> {
     }
 }
 
-pub use imp::{download, is_process_running, is_roblox_window_open, local_time, pick_file, pick_zip_in, shell_open, working_set_bytes};
+pub use imp::{download, is_process_running, is_roblox_window_open, local_time, pick_file, pick_zip_in, shell_open, shell_open_as, working_set_bytes};
 
 pub fn log(msg: &str) {
     use std::io::Write;

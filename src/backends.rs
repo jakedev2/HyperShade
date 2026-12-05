@@ -14,6 +14,10 @@ pub struct Backend {
     pub wait_for_roblox: bool,
     /// Programs to start if they aren't running a while after the backend started.
     pub ensure_running: Vec<EnsureRunning>,
+    /// false = the backend runs its own ReShade setup: HyperShade never touches its ReShade files.
+    pub manage_reshade: bool,
+    /// Start the backend (and its start_after/ensure_running programs) as administrator.
+    pub run_as_admin: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +60,10 @@ struct BackendConfig {
     ensure_running: Vec<EnsureRunningConfig>,
     /// e.g. [{ "exe": "overlay.exe", "after_secs": 10 }]: always start these, a while after the backend.
     start_after: Vec<EnsureRunningConfig>,
+    /// false: never install, update or restyle ReShade for this backend (default: true)
+    manage_reshade: Option<bool>,
+    /// true: start the program as administrator (Windows asks first). Default: false
+    run_as_admin: Option<bool>,
 }
 
 /// Folders searched for backends: the app data folder and the folder next to the exe.
@@ -123,6 +131,8 @@ fn load(dir: &Path) -> Option<Backend> {
         work_dir,
         delay_secs: cfg.delay_secs,
         wait_for_roblox: cfg.wait_for_roblox.unwrap_or(true),
+        manage_reshade: cfg.manage_reshade.unwrap_or(true),
+        run_as_admin: cfg.run_as_admin.unwrap_or(false),
         ensure_running: cfg
             .ensure_running
             .iter()
@@ -169,6 +179,11 @@ pub fn pick(all: &[Backend], s: &Settings) -> Option<Backend> {
         Some(n) => all.iter().find(|b| b.name.eq_ignore_ascii_case(n)).cloned().or_else(|| default_pick(all)),
         None => default_pick(all),
     }
+}
+
+/// True if a backend whose program lives in `dir` said "manage_reshade": false.
+pub fn reshade_unmanaged(dir: &Path) -> bool {
+    scan().iter().any(|b| !b.manage_reshade && b.exe.parent().is_some_and(|p| p == dir))
 }
 
 pub fn selected(s: &Settings) -> Option<Backend> {

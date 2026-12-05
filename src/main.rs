@@ -395,6 +395,7 @@ fn refresh(ui: &MainWindow, s: &Settings) {
 
     ui.set_lean_reshade(s.lean_reshade);
     ui.set_show_fps(s.show_fps);
+    ui.set_menu_key(menu_key_label(current_menu_key(s)).into());
     ui.set_reshade_enabled(reshade_dir(s).map(|d| d.join("dxgi.dll").is_file()).unwrap_or(false));
     ui.set_auto_launch(s.auto_launch);
 }
@@ -448,7 +449,7 @@ fn launch_roblox(ui: &MainWindow, shared: &Shared) {
 }
 
 fn start_backend(ui: &MainWindow, b: &backends::Backend) {
-    match sys::shell_open(&b.exe.to_string_lossy(), b.args.as_deref(), Some(&b.work_dir)) {
+    match sys::shell_open_as(&b.exe.to_string_lossy(), b.args.as_deref(), Some(&b.work_dir), b.run_as_admin) {
         Ok(()) => {
             toast(ui, &format!("Roblox + {} launched", b.name));
             ensure_running(ui, b);
@@ -460,6 +461,7 @@ fn start_backend(ui: &MainWindow, b: &backends::Backend) {
 /// For each `start_after` / `ensure_running` program of the backend: wait, then start it
 /// (`ensure_running` only if it isn't running yet).
 fn ensure_running(ui: &MainWindow, b: &backends::Backend) {
+    let admin = b.run_as_admin;
     for item in b.ensure_running.clone() {
         let weak = ui.as_weak();
         std::thread::spawn(move || {
@@ -469,7 +471,7 @@ fn ensure_running(ui: &MainWindow, b: &backends::Backend) {
                 return;
             }
             let dir = item.exe.parent().map(|p| p.to_path_buf());
-            let result = sys::shell_open(&item.exe.to_string_lossy(), None, dir.as_deref());
+            let result = sys::shell_open_as(&item.exe.to_string_lossy(), None, dir.as_deref(), admin);
             let _ = weak.upgrade_in_event_loop(move |ui| match result {
                 Ok(()) if item.always => toast(&ui, &format!("Started {name}")),
                 Ok(()) => toast(&ui, &format!("{name} hadn't opened, so HyperShade started it")),
@@ -580,7 +582,7 @@ fn run_reshade_setup(ui: &MainWindow, shared: &Shared) {
             {
                 let s = shared.lock().unwrap().clone();
                 let _ = apply_menu_style(&dir, s.dark_mode, s.accent as usize);
-                let _ = apply_performance(&dir, s.lean_reshade, s.show_fps);
+                let _ = apply_performance(&dir, s.lean_reshade, s.show_fps, s.menu_key);
             }
             let s = shared.lock().unwrap().clone();
             refresh(ui, &s);
@@ -775,6 +777,37 @@ fn main() -> Result<(), slint::PlatformError> {
             s.show_fps = on;
             s.save();
             enforce_menu_style(&s);
+        });
+        let w = ui.as_weak();
+        let sh = shared.clone();
+        ui.on_set_menu_key(move |text, ctrl, shift, alt| {
+            let Some(ui) = w.upgrade() else { return };
+            let Some(vk) = slint_key_to_vk(&text) else {
+                toast(&ui, "That key can't be used for the ReShade menu. Try another one.");
+                return;
+            };
+            if vk == 0x1B {
+                return;
+            }
+            let key = [vk, ctrl as u32, shift as u32, alt as u32];
+            let mut s = sh.lock().unwrap();
+            s.menu_key = Some(key);
+            s.save();
+            enforce_menu_style(&s);
+            let label = menu_key_label(key);
+            ui.set_menu_key(label.clone().into());
+            toast(&ui, &format!("ReShade menu key set to {label}. Restart Roblox if it's open."));
+        });
+        let w = ui.as_weak();
+        let sh = shared.clone();
+        ui.on_reset_menu_key(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let mut s = sh.lock().unwrap();
+            s.menu_key = Some(DEFAULT_MENU_KEY);
+            s.save();
+            enforce_menu_style(&s);
+            ui.set_menu_key(menu_key_label(DEFAULT_MENU_KEY).into());
+            toast(&ui, "ReShade menu key reset to Home");
         });
         let sh = shared.clone();
         ui.on_set_lean(move |on| {
@@ -1602,7 +1635,8 @@ fn menu_style_entries(dark: bool, accent: usize) -> Vec<(String, String)> {
 /// True when the folder's dxgi.dll is the backend's own ReShade (e.g. PrismShade's loader),
 /// not one HyperShade installed. Its menu and settings are then left alone.
 fn has_own_reshade(dir: &Path) -> bool {
-    std::fs::read(dir.join("dxgi.dll")).map(|b| !reshade_update::is_known_reshade(&b)).unwrap_or(false)
+    backends::reshade_unmanaged(dir)
+        || std::fs::read(dir.join("dxgi.dll")).map(|b| !reshade_update::is_known_reshade(&b)).unwrap_or(false)
 }
 
 fn apply_menu_style(dir: &Path, dark: bool, accent: usize) -> Result<(), String> {
@@ -1649,9 +1683,157 @@ fn enforce_menu_style(s: &Settings) {
     if let Some(d) = dir {
         if d.join("ReShade.ini").is_file() {
             let _ = apply_menu_style(&d, s.dark_mode, s.accent as usize);
-            let _ = apply_performance(&d, s.lean_reshade, s.show_fps);
+            let _ = apply_performance(&d, s.lean_reshade, s.show_fps, s.menu_key);
         }
     }
+}
+
+// ============================================================ menu key
+
+const DEFAULT_MENU_KEY: [u32; 4] = [0x24, 0, 0, 0]; // Home, ReShade's default
+
+/// The menu key in effect: HyperShade's setting, else what ReShade.ini says, else Home.
+fn current_menu_key(s: &Settings) -> [u32; 4] {
+    if let Some(k) = s.menu_key {
+        return k;
+    }
+    reshade_dir(s)
+        .and_then(|d| std::fs::read_to_string(d.join("ReShade.ini")).ok())
+        .and_then(|text| {
+            let mut in_input = false;
+            for line in text.lines() {
+                let t = line.trim_start_matches('\u{feff}').trim();
+                if t.starts_with('[') {
+                    in_input = t.eq_ignore_ascii_case("[INPUT]");
+                } else if in_input {
+                    if let Some(v) = t.strip_prefix("KeyOverlay=") {
+                        let n: Vec<u32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                        if n.len() >= 4 && n[0] != 0 {
+                            return Some([n[0], n[1], n[2], n[3]]);
+                        }
+                    }
+                }
+            }
+            None
+        })
+        .unwrap_or(DEFAULT_MENU_KEY)
+}
+
+/// Windows virtual-key code for a key press as Slint reports it (its `event.text`).
+fn slint_key_to_vk(text: &str) -> Option<u32> {
+    use slint::platform::Key;
+    let specials: [(Key, u32); 22] = [
+        (Key::Backspace, 0x08), (Key::Tab, 0x09), (Key::Return, 0x0D), (Key::Pause, 0x13),
+        (Key::CapsLock, 0x14), (Key::Space, 0x20), (Key::PageUp, 0x21), (Key::PageDown, 0x22),
+        (Key::End, 0x23), (Key::Home, 0x24), (Key::LeftArrow, 0x25), (Key::UpArrow, 0x26),
+        (Key::RightArrow, 0x27), (Key::DownArrow, 0x28), (Key::Insert, 0x2D), (Key::Delete, 0x2E),
+        (Key::Menu, 0x5D), (Key::ScrollLock, 0x91), (Key::SysReq, 0x2C), (Key::Backtab, 0x09),
+        (Key::Stop, 0x13), (Key::Escape, 0x1B),
+    ];
+    for (k, vk) in specials {
+        if SharedString::from(k).as_str() == text {
+            return Some(vk);
+        }
+    }
+    let fkeys = [
+        Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8, Key::F9, Key::F10, Key::F11, Key::F12,
+        Key::F13, Key::F14, Key::F15, Key::F16, Key::F17, Key::F18, Key::F19, Key::F20, Key::F21, Key::F22, Key::F23, Key::F24,
+    ];
+    for (i, k) in fkeys.into_iter().enumerate() {
+        if SharedString::from(k).as_str() == text {
+            return Some(0x70 + i as u32);
+        }
+    }
+    let mut chars = text.chars();
+    let c = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    match c {
+        'a'..='z' => Some(c as u32 - 'a' as u32 + 0x41),
+        'A'..='Z' => Some(c as u32),
+        // Ctrl+letter can arrive as a control character.
+        '\u{1}'..='\u{1a}' => Some(c as u32 - 1 + 0x41),
+        '0'..='9' => Some(c as u32),
+        ')' => Some(0x30),
+        '!' => Some(0x31),
+        '@' => Some(0x32),
+        '#' => Some(0x33),
+        '$' => Some(0x34),
+        '%' => Some(0x35),
+        '^' => Some(0x36),
+        '&' => Some(0x37),
+        '*' => Some(0x38),
+        '(' => Some(0x39),
+        ';' | ':' => Some(0xBA),
+        '=' | '+' => Some(0xBB),
+        ',' | '<' => Some(0xBC),
+        '-' | '_' => Some(0xBD),
+        '.' | '>' => Some(0xBE),
+        '/' | '?' => Some(0xBF),
+        '`' | '~' => Some(0xC0),
+        '[' | '{' => Some(0xDB),
+        '\\' | '|' => Some(0xDC),
+        ']' | '}' => Some(0xDD),
+        '\'' | '"' => Some(0xDE),
+        _ => None,
+    }
+}
+
+fn vk_name(vk: u32) -> String {
+    match vk {
+        0x08 => "Backspace".into(),
+        0x09 => "Tab".into(),
+        0x0D => "Enter".into(),
+        0x13 => "Pause".into(),
+        0x14 => "Caps Lock".into(),
+        0x1B => "Esc".into(),
+        0x20 => "Space".into(),
+        0x21 => "Page Up".into(),
+        0x22 => "Page Down".into(),
+        0x23 => "End".into(),
+        0x24 => "Home".into(),
+        0x25 => "Left".into(),
+        0x26 => "Up".into(),
+        0x27 => "Right".into(),
+        0x28 => "Down".into(),
+        0x2C => "Print Screen".into(),
+        0x2D => "Insert".into(),
+        0x2E => "Delete".into(),
+        0x30..=0x39 | 0x41..=0x5A => char::from_u32(vk).map(|c| c.to_string()).unwrap_or_default(),
+        0x5D => "Menu".into(),
+        0x60..=0x69 => format!("Num {}", vk - 0x60),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        0x90 => "Num Lock".into(),
+        0x91 => "Scroll Lock".into(),
+        0xBA => ";".into(),
+        0xBB => "=".into(),
+        0xBC => ",".into(),
+        0xBD => "-".into(),
+        0xBE => ".".into(),
+        0xBF => "/".into(),
+        0xC0 => "`".into(),
+        0xDB => "[".into(),
+        0xDC => "\\".into(),
+        0xDD => "]".into(),
+        0xDE => "'".into(),
+        _ => format!("Key {vk}"),
+    }
+}
+
+fn menu_key_label(k: [u32; 4]) -> String {
+    let mut parts = Vec::new();
+    if k[1] != 0 {
+        parts.push("Ctrl".to_string());
+    }
+    if k[2] != 0 {
+        parts.push("Shift".to_string());
+    }
+    if k[3] != 0 {
+        parts.push("Alt".to_string());
+    }
+    parts.push(vk_name(k[0]));
+    parts.join(" + ")
 }
 
 // ============================================================ performance
@@ -1689,7 +1871,7 @@ fn ini_set(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
 /// Lean mode: only effects that are switched on get loaded. The FPS counter is shown whenever
 /// `show_fps` is on (ShowFPS=1 = always visible, even with the menu closed).
 /// Edits only these keys in ReShade.ini; everything else stays as it was.
-fn apply_performance(dir: &Path, lean: bool, show_fps: bool) -> Result<(), String> {
+fn apply_performance(dir: &Path, lean: bool, show_fps: bool, menu_key: Option<[u32; 4]>) -> Result<(), String> {
     if has_own_reshade(dir) {
         return Ok(());
     }
@@ -1699,6 +1881,9 @@ fn apply_performance(dir: &Path, lean: bool, show_fps: bool) -> Result<(), Strin
     let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     ini_set(&mut lines, "GENERAL", "SkipLoadingDisabledEffects", if lean { "1" } else { "0" });
     ini_set(&mut lines, "OVERLAY", "ShowFPS", if show_fps { "1" } else { "0" });
+    if let Some([vk, ctrl, shift, alt]) = menu_key {
+        ini_set(&mut lines, "INPUT", "KeyOverlay", &format!("{vk},{ctrl},{shift},{alt}"));
+    }
     let mut out = lines.join(eol);
     out.push_str(eol);
     std::fs::write(&path, out).map_err(|e| format!("could not write ReShade.ini: {e}"))
